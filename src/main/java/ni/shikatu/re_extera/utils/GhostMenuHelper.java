@@ -7,19 +7,17 @@ import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import androidx.core.content.ContextCompat;
-import com.exteragram.messenger.ExteraConfig;
-import com.exteragram.messenger.MainMenuItem;
 import com.exteragram.messenger.drawer.DrawerMenuItemView;
 import com.exteragram.messenger.plugins.Plugin;
 import com.exteragram.messenger.plugins.PluginsConstants;
 import com.exteragram.messenger.plugins.PluginsController;
-import com.exteragram.messenger.utils.chats.MainMenuHelper;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
 import ni.shikatu.re_extera.Main;
 import ni.shikatu.re_extera.localization.Localization;
@@ -56,6 +54,7 @@ public final class GhostMenuHelper {
     private static Field mcLastStatusUpdateTimeField;
     private static Field mcIgnoreSetOnlineField;
     private static Field drawerMenuItemIconViewField;
+    private static final CopyOnWriteArrayList<Runnable> ghostStateListeners = new CopyOnWriteArrayList<>();
 
     static {
         try {
@@ -88,13 +87,33 @@ public final class GhostMenuHelper {
     private GhostMenuHelper() {
     }
 
+    public static void addGhostStateListener(Runnable listener) {
+        if (listener != null && !ghostStateListeners.contains(listener)) {
+            ghostStateListeners.add(listener);
+        }
+    }
+
+    public static void removeGhostStateListener(Runnable listener) {
+        ghostStateListeners.remove(listener);
+    }
+
+    public static void notifyGhostStateChanged() {
+        for (Runnable listener : ghostStateListeners) {
+            try {
+                listener.run();
+            } catch (Throwable t) {
+                Main.log("GhostMenuHelper listener failed: %s", t.getMessage());
+            }
+        }
+    }
+
     public static void ensureInitialized() {
         if (!ForkCompat.isExteraGram()) {
             return;
         }
         if (!Settings.isGhostPositionInitialized()) {
             Settings.setGhostInMainMenu(Settings.getAddGhostToDrawer());
-            Settings.setGhostMenuIndex(countEditorVisibleItems(ExteraConfig.getMainMenuLayout()));
+            Settings.setGhostMenuIndex(countEditorVisibleItems(ExteraMenuCompat.getLayout()));
             Settings.setGhostPositionInitialized(true);
         }
         clampGhostMenuIndex();
@@ -117,7 +136,7 @@ public final class GhostMenuHelper {
         ensureInitialized();
         if (!ni.shikatu.re_extera.hooks.HookInit.isActive) return;
         if (visible && Settings.getGhostMenuIndex() < 0) {
-            Settings.setGhostMenuIndex(countEditorVisibleItems(ExteraConfig.getMainMenuLayout()));
+            Settings.setGhostMenuIndex(countEditorVisibleItems(ExteraMenuCompat.getLayout()));
         }
         Settings.setGhostInMainMenu(visible);
         Settings.setAddGhostToDrawer(visible);
@@ -148,7 +167,7 @@ public final class GhostMenuHelper {
         if (!ForkCompat.isExteraGram()) {
             return;
         }
-        int max = countEditorVisibleItems(ExteraConfig.getMainMenuLayout());
+        int max = countEditorVisibleItems(ExteraMenuCompat.getLayout());
         int current = Settings.getGhostMenuIndex();
         int clamped = Math.max(0, Math.min(current, max));
         if (current != clamped) {
@@ -158,7 +177,7 @@ public final class GhostMenuHelper {
 
     public static ArrayList<Integer> withGhostMenuItem(List<Integer> sourceIds, boolean mainSection) {
         ArrayList<Integer> ids = new ArrayList<>(sourceIds);
-        ids.removeIf(new Predicate() { 
+        ids.removeIf(new Predicate() {
             @Override // java.util.function.Predicate
             public final boolean test(Object obj) {
                 return GhostMenuHelper.lambda$withGhostMenuItem$0((Integer) obj);
@@ -185,9 +204,9 @@ public final class GhostMenuHelper {
         }
         ArrayList<Integer> ids = new ArrayList<>();
         int dividerIndex = 0;
-        for (Integer id : ExteraConfig.getMainMenuLayout()) {
+        for (Integer id : ExteraMenuCompat.getLayout()) {
             if (id != null) {
-                if (id.intValue() == MainMenuItem.DIVIDER.getId()) {
+                if (id.intValue() == ExteraMenuCompat.DIVIDER_ID) {
                     if (stableDividerIds != null && dividerIndex < stableDividerIds.size()) {
                         ids.add(stableDividerIds.get(dividerIndex));
                     }
@@ -228,18 +247,44 @@ public final class GhostMenuHelper {
         if (!ForkCompat.isExteraGram()) {
             return false;
         }
-        boolean changed = ExteraConfig.getMainMenuLayout().removeIf(new Predicate() { 
+        boolean changed = ExteraMenuCompat.getLayout().removeIf(new Predicate() {
             @Override // java.util.function.Predicate
             public final boolean test(Object obj) {
                 return GhostMenuHelper.lambda$scrubGhostFromConfig$1((Integer) obj);
             }
         });
-        return changed | ExteraConfig.getMainMenuHiddenItems().removeIf(new Predicate() { 
+        changed = changed | ExteraMenuCompat.getHidden().removeIf(new Predicate() {
             @Override // java.util.function.Predicate
             public final boolean test(Object obj) {
                 return GhostMenuHelper.lambda$scrubGhostFromConfig$2((Integer) obj);
             }
         });
+        if (changed) {
+            ExteraMenuCompat.saveLayout();
+        }
+        return changed;
+    }
+
+    /**
+     * exteraGram 13.2.2 sanitizes unknown menu ids on startup, which drops the
+     * virtual ghost item. Restore it after the sanitizer ran.
+     */
+    public static void onMenuSanitized() {
+        if (!ForkCompat.isExteraGram() || !ni.shikatu.re_extera.hooks.HookInit.isActive) {
+            return;
+        }
+        List<Integer> layout = ExteraMenuCompat.getLayout();
+        layout.removeIf(new Predicate<Integer>() {
+            @Override
+            public boolean test(Integer id) {
+                return id != null && id.intValue() == GHOST_MENU_ITEM_ID;
+            }
+        });
+        if (!isGhostMenuVisible()) {
+            return;
+        }
+        int index = Math.min(getGhostMenuIndex(), countEditorVisibleItems(layout));
+        layout.add(getRawInsertionIndex(layout, index), Integer.valueOf(GHOST_MENU_ITEM_ID));
     }
 
     static /* synthetic */ boolean lambda$scrubGhostFromConfig$2(Integer id) {
@@ -273,7 +318,7 @@ public final class GhostMenuHelper {
         itemView.setMenuItem(GHOST_MENU_ITEM_ID, currentAccount, Res.drawable("ghost", R.drawable.ghost), getDrawerTitle());
         fixGhostIconScale(itemView);
         final Runnable onItemClick = getDrawerOnItemClick(drawerMenuView);
-        itemView.setOnClickListener(new View.OnClickListener() { 
+        itemView.setOnClickListener(new View.OnClickListener() {
             @Override // android.view.View.OnClickListener
             public final void onClick(View view) {
                 GhostMenuHelper.lambda$injectIntoDrawer$3(onItemClick, fragment, view);
@@ -348,6 +393,7 @@ public final class GhostMenuHelper {
             Settings.setNoReadStories(true);
         }
         syncOnlineStatus();
+        notifyGhostStateChanged();
         registerPluginMenuItem(true);
         if (fragment != null) {
             BulletinFactory.of(fragment).createSuccessBulletin(enabled ? Localization.GHOST_MODE_ENABLED : Localization.GHOST_MODE_DISABLED).show();
@@ -545,7 +591,7 @@ public final class GhostMenuHelper {
         if (id == null) {
             return false;
         }
-        if (id.intValue() == MainMenuItem.DIVIDER.getId()) {
+        if (id.intValue() == ExteraMenuCompat.DIVIDER_ID) {
             return true;
         }
         return isEditorVisibleItem(id.intValue());
@@ -565,19 +611,19 @@ public final class GhostMenuHelper {
     }
 
     private static boolean isEditorVisibleItem(int id) {
-        return (id != MainMenuItem.PLUGINS.getId() || isPluginEngineSupportedSafe()) && MainMenuItem.getById(id) != null;
+        return (id != ExteraMenuCompat.PLUGINS_ID || isPluginEngineSupportedSafe()) && ExteraMenuCompat.isKnownMenuItem(id);
     }
 
     private static DrawerInsertionInfo resolveDrawerInsertionInfo(int currentAccount, BaseFragment fragment) {
-        ArrayList<Integer> layout = new ArrayList<>(ExteraConfig.getMainMenuLayout());
-        layout.removeIf(new Predicate() { 
+        ArrayList<Integer> layout = new ArrayList<>(ExteraMenuCompat.getLayout());
+        layout.removeIf(new Predicate() {
             @Override // java.util.function.Predicate
             public final boolean test(Object obj) {
                 return GhostMenuHelper.lambda$resolveDrawerInsertionInfo$4((Integer) obj);
             }
         });
         layout.add(getRawInsertionIndex(layout, getGhostMenuIndex()), Integer.valueOf(GHOST_MENU_ITEM_ID));
-        MainMenuHelper.MenuContext menuContext = MainMenuHelper.createMenuContext(currentAccount, fragment);
+        Object menuContext = ExteraMenuCompat.createMenuContext(currentAccount, fragment);
         boolean hasVisibleItems = false;
         boolean pendingDivider = false;
         int childIndex = 0;
@@ -587,7 +633,7 @@ public final class GhostMenuHelper {
             if (it.hasNext()) {
                 Integer id = it.next();
                 if (id != null) {
-                    if (id.intValue() == MainMenuItem.DIVIDER.getId()) {
+                    if (id.intValue() == ExteraMenuCompat.DIVIDER_ID) {
                         if (hasVisibleItems) {
                             pendingDivider = true;
                         }
@@ -595,13 +641,13 @@ public final class GhostMenuHelper {
                         if (id.intValue() == 910001) {
                             return new DrawerInsertionInfo(z, childIndex, pendingDivider);
                         }
-                        List<MainMenuHelper.MenuItemInfo> items = MainMenuHelper.resolveDrawerMenuItems(id.intValue(), menuContext);
-                        if (items != null && !items.isEmpty()) {
+                        int itemsCount = ExteraMenuCompat.resolveDrawerMenuItemsCount(id.intValue(), menuContext);
+                        if (itemsCount > 0) {
                             if (pendingDivider) {
                                 childIndex++;
                                 pendingDivider = false;
                             }
-                            childIndex += items.size();
+                            childIndex += itemsCount;
                             hasVisibleItems = true;
                         }
                     }

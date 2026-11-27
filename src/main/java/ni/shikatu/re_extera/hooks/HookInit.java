@@ -286,18 +286,58 @@ public final class HookInit {
         tryHook("DialogsActivity.addMainMenuConfiguredItems", DialogsActivity.class, "addMainMenuConfiguredItems", new DialogsActivityHook(DialogsActivityHook.Mode.ADD_ITEMS), ItemOptions.class);
         tryHook("DialogsActivity.addMainMenuConfiguredItem", DialogsActivity.class, "addMainMenuConfiguredItem", new DialogsActivityHook(DialogsActivityHook.Mode.ADD_ITEM), ItemOptions.class, Integer.TYPE);
         
-        try {
-            Class<?> mainMenuHelperClass = Class.forName("com.exteragram.messenger.utils.chats.MainMenuHelper");
-            Class<?> menuContextClass = Class.forName("com.exteragram.messenger.utils.chats.MainMenuHelper$MenuContext");
-            
-            // Hook 2-argument version
-            tryHook("MainMenuHelper.addConfiguredItemOptions", mainMenuHelperClass, "addConfiguredItemOptions", new DialogsActivityHook(DialogsActivityHook.Mode.ADD_ITEMS), ItemOptions.class, menuContextClass);
-            // Hook 3-argument version (used by MainTabsActivity)
-            tryHook("MainMenuHelper.addConfiguredItemOptions(IntPredicate)", mainMenuHelperClass, "addConfiguredItemOptions", new DialogsActivityHook(DialogsActivityHook.Mode.ADD_ITEMS), ItemOptions.class, menuContextClass, java.util.function.IntPredicate.class);
-            
-            tryHook("MainMenuHelper.addConfiguredItemOption", mainMenuHelperClass, "addConfiguredItemOption", new DialogsActivityHook(DialogsActivityHook.Mode.ADD_ITEM), ItemOptions.class, menuContextClass, Integer.TYPE);
-        } catch (ClassNotFoundException e) {
+        // exteraGram 13.2.2 moved MainMenuHelper from utils.chats to drawer.
+        // Keep the legacy package as a fallback for older clients.
+        Class<?> mainMenuHelperClass = null;
+        String[] mainMenuHelperPackages = {
+                "com.exteragram.messenger.drawer.MainMenuHelper",
+                "com.exteragram.messenger.utils.chats.MainMenuHelper"
+        };
+        for (String packageName : mainMenuHelperPackages) {
+            try {
+                mainMenuHelperClass = Class.forName(packageName);
+                break;
+            } catch (ClassNotFoundException ignored) {
+            }
+        }
+        if (mainMenuHelperClass != null) {
+            try {
+                Class<?> menuContextClass = Class.forName(mainMenuHelperClass.getName() + "$MenuContext");
+
+                // Hook 2-argument version
+                tryHook("MainMenuHelper.addConfiguredItemOptions", mainMenuHelperClass, "addConfiguredItemOptions", new DialogsActivityHook(DialogsActivityHook.Mode.ADD_ITEMS), ItemOptions.class, menuContextClass);
+                // Hook 3-argument version (used by MainTabsActivity)
+                tryHook("MainMenuHelper.addConfiguredItemOptions(IntPredicate)", mainMenuHelperClass, "addConfiguredItemOptions", new DialogsActivityHook(DialogsActivityHook.Mode.ADD_ITEMS), ItemOptions.class, menuContextClass, java.util.function.IntPredicate.class);
+
+                tryHook("MainMenuHelper.addConfiguredItemOption", mainMenuHelperClass, "addConfiguredItemOption", new DialogsActivityHook(DialogsActivityHook.Mode.ADD_ITEM), ItemOptions.class, menuContextClass, Integer.TYPE);
+            } catch (ClassNotFoundException e) {
+                Main.log("MainMenuHelper$MenuContext not found: %s", e.getMessage());
+            }
+        } else {
             Main.log("MainMenuHelper not found, using legacy DialogsActivity hooks only");
+        }
+
+        // exteraGram 13.2.2 moved the menu layout to MainMenuLayout and sanitizes
+        // unknown ids on load. Restore the virtual ghost entry after sanitizing.
+        try {
+            Class<?> mainMenuLayoutClass = Class.forName("com.exteragram.messenger.drawer.MainMenuLayout");
+            tryHook("MainMenuLayout.sanitizeMenu", mainMenuLayoutClass, "sanitizeMenu", new XC_MethodHook() {
+                @Override
+                public void afterHookedMethod(MethodHookParam param) {
+                    GhostMenuHelper.onMenuSanitized();
+                }
+            }, new Class[0]);
+        } catch (ClassNotFoundException ignored) {
+        }
+        try {
+            Class<?> exteraConfigClass = Class.forName("com.exteragram.messenger.ExteraConfig");
+            tryHook("ExteraConfig.sanitizeMenu", exteraConfigClass, "sanitizeMenu", new XC_MethodHook() {
+                @Override
+                public void afterHookedMethod(MethodHookParam param) {
+                    GhostMenuHelper.onMenuSanitized();
+                }
+            }, new Class[0]);
+        } catch (ClassNotFoundException ignored) {
         }
         tryHook("ProfileActivity.updateProfileData", ProfileActivity.class, "updateProfileData", new UpdateProfileData(), Boolean.TYPE);
         tryHook("MessagesController.getSponsoredMessages", MessagesController.class, "getSponsoredMessages", new ni.shikatu.re_extera.hooks.messagescontroller.DisableAds(), Long.TYPE);

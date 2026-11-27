@@ -1,6 +1,5 @@
 package ni.shikatu.re_extera.hooks.navigation;
 
-import com.exteragram.messenger.ExteraConfig;
 import ni.shikatu.re_extera.utils.Res;
 import de.robv.android.xposed.XC_MethodHook;
 import java.lang.reflect.Constructor;
@@ -13,6 +12,7 @@ import java.util.List;
 import ni.shikatu.re_extera.Defaults;
 import ni.shikatu.re_extera.Main;
 import ni.shikatu.re_extera.localization.Localization;
+import ni.shikatu.re_extera.utils.ExteraMenuCompat;
 import ni.shikatu.re_extera.utils.GhostMenuHelper;
 import ni.shikatu.re_extera.utils.ReflectionUtils;
 import org.telegram.messenger.R;
@@ -87,7 +87,7 @@ public class AppNavigationGhostEditorHook extends XC_MethodHook {
     }
 
     private void onAfterFillItems(XC_MethodHook.MethodHookParam param) {
-        if (GhostMenuHelper.isGhostMenuVisible() || !ExteraConfig.getMainMenuHiddenItems().isEmpty()) {
+        if (GhostMenuHelper.isGhostMenuVisible() || !ExteraMenuCompat.getHidden().isEmpty()) {
             return;
         }
         try {

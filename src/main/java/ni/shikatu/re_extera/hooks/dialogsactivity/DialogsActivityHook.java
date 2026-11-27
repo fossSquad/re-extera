@@ -1,6 +1,5 @@
 package ni.shikatu.re_extera.hooks.dialogsactivity;
 
-import com.exteragram.messenger.ExteraConfig;
 import ni.shikatu.re_extera.utils.Res;
 import de.robv.android.xposed.XC_MethodHook;
 import java.lang.ref.WeakReference;
@@ -11,6 +10,7 @@ import ni.shikatu.re_extera.Defaults;
 import ni.shikatu.re_extera.Main;
 import ni.shikatu.re_extera.localization.Localization;
 import ni.shikatu.re_extera.settings.Settings;
+import ni.shikatu.re_extera.utils.ExteraMenuCompat;
 import ni.shikatu.re_extera.utils.GhostMenuHelper;
 import org.telegram.messenger.R;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -93,11 +93,11 @@ public class DialogsActivityHook extends XC_MethodHook {
             GhostMenuHelper.scrubGhostFromConfig();
             return;
         }
-        ArrayList<Integer> layoutWithGhost = GhostMenuHelper.withGhostMenuItem(ExteraConfig.getMainMenuLayout(), true);
+        ArrayList<Integer> layoutWithGhost = GhostMenuHelper.withGhostMenuItem(ExteraMenuCompat.getLayout(), true);
         Main.log("DialogsActivityHook: onBeforeAddItems layoutWithGhost contains 910001: %s", layoutWithGhost.contains(910001));
-        ExteraConfig.getMainMenuLayout().clear();
-        ExteraConfig.getMainMenuLayout().addAll(layoutWithGhost);
-        ExteraConfig.getMainMenuHiddenItems().removeIf(new Predicate<Integer>() { 
+        ExteraMenuCompat.getLayout().clear();
+        ExteraMenuCompat.getLayout().addAll(layoutWithGhost);
+        ExteraMenuCompat.getHidden().removeIf(new Predicate<Integer>() {
             @Override // java.util.function.Predicate
             public final boolean test(Integer obj) {
                 return DialogsActivityHook.lambda$onBeforeAddItems$0(obj);
@@ -110,7 +110,7 @@ public class DialogsActivityHook extends XC_MethodHook {
     }
 
     private void onBeforeAddItem(final XC_MethodHook.MethodHookParam param) {
-        
+
         int id = -1;
         BaseFragment fragment = null;
 
@@ -133,18 +133,18 @@ public class DialogsActivityHook extends XC_MethodHook {
                 }
             }
         }
-        
+
         Main.log("DialogsActivityHook: onBeforeAddItem id=%d", id);
-        
+
         if (id != 910001) {
             return;
         }
-        
+
         final ItemOptions io = (ItemOptions) param.args[0];
         boolean enabled = Settings.getGhostModeEnabledGlobal();
         Main.log("DialogsActivityHook: onBeforeAddItem id 910001! enabled=%s", enabled);
         final BaseFragment finalFragment = fragment;
-        
+
         android.graphics.drawable.Drawable ghostDrawable = GhostMenuHelper.getGhostDrawable(io.getContext(), org.telegram.messenger.AndroidUtilities.dp(24));
         if (ghostDrawable != null) {
             io.add(ghostDrawable, enabled ? Localization.GHOST_MODE_DISABLE : Localization.GHOST_MODE_ENABLE, new Runnable() {
@@ -154,7 +154,7 @@ public class DialogsActivityHook extends XC_MethodHook {
                 }
             });
         } else {
-            io.add(Res.drawable("ghost", R.drawable.ghost), enabled ? Localization.GHOST_MODE_DISABLE : Localization.GHOST_MODE_ENABLE, new Runnable() { 
+            io.add(Res.drawable("ghost", R.drawable.ghost), enabled ? Localization.GHOST_MODE_DISABLE : Localization.GHOST_MODE_ENABLE, new Runnable() {
                 @Override // java.lang.Runnable
                 public final void run() {
                     DialogsActivityHook.lambda$onBeforeAddItem$1(io, finalFragment);
