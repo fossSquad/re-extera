@@ -100,6 +100,9 @@ public class Localization {
     public static String GHOST_MODE_DISABLED;
     public static String GHOST_MODE_ENABLE;
     public static String GHOST_MODE_ENABLED;
+    public static String GHOST_PILL_ON;
+    public static String GHOST_PILL_OFF;
+    public static String PILL_STACK_SETTINGS;
     public static String GHOST_EXCLUDE_GROUPS;
     public static String GHOST_EXCLUDE_CHANNELS;
     public static String GHOST_EXCLUDE_PMS;
@@ -318,6 +321,9 @@ public class Localization {
             VIEW_DELETED = "Посмотреть удаленки";
             GHOST_MODE_ENABLED = "Режим призрака включен";
             GHOST_MODE_DISABLED = "Режим призрака выключен";
+            GHOST_PILL_ON = "Призрак вкл";
+            GHOST_PILL_OFF = "Призрак выкл";
+            PILL_STACK_SETTINGS = "Pill Stack";
             GHOST_LONG_PRESS_HINT = "Зажмите любую опцию, чтобы зафиксировать ее значение.";
             GHOST_OPTION_PINNED = "Опция зафиксирована";
             GHOST_OPTION_UNPINNED = "Опция откреплена";
@@ -497,6 +503,9 @@ public class Localization {
             VIEW_DELETED = "Переглянути видалені";
             GHOST_MODE_ENABLED = "Режим привида увімкнено";
             GHOST_MODE_DISABLED = "Режим привида вимкнено";
+            GHOST_PILL_ON = "Привид увімк.";
+            GHOST_PILL_OFF = "Привид вимк.";
+            PILL_STACK_SETTINGS = "Pill Stack";
             GHOST_LONG_PRESS_HINT = "Затисніть будь-яку опцію, щоб зафіксувати її значення.";
             GHOST_OPTION_PINNED = "Опцію зафіксовано";
             GHOST_OPTION_UNPINNED = "Опцію відкріплено";
@@ -676,6 +685,9 @@ public class Localization {
         VIEW_DELETED = "View deleted";
         GHOST_MODE_ENABLED = "Ghost mode enabled";
         GHOST_MODE_DISABLED = "Ghost mode disabled";
+        GHOST_PILL_ON = "Ghost on";
+        GHOST_PILL_OFF = "Ghost off";
+        PILL_STACK_SETTINGS = "Pill Stack";
         GHOST_LONG_PRESS_HINT = "Long press any option to pin its value.";
         GHOST_OPTION_PINNED = "Option pinned";
         GHOST_OPTION_UNPINNED = "Option unpinned";

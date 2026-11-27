@@ -5,6 +5,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import androidx.collection.LongSparseArray;
+import com.exteragram.messenger.pillstack.core.PillRegistry;
 import com.exteragram.messenger.plugins.Plugin;
 import com.exteragram.messenger.plugins.PythonPluginsEngine;
 import de.robv.android.xposed.XC_MethodHook;
@@ -12,6 +13,7 @@ import de.robv.android.xposed.XposedBridge;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
 import ni.shikatu.re_extera.Main;
+import ni.shikatu.re_extera.localization.Localization;
 import ni.shikatu.re_extera.hooks.chatactivity.AddToSelectedMessagesHook;
 import ni.shikatu.re_extera.hooks.chatactivity.HasSelectedNoForwardsMessage;
 import ni.shikatu.re_extera.hooks.chatactivity.IsPeerNoForwards;
@@ -73,6 +75,7 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessageSuggestionParams;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
+import org.telegram.messenger.R;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.NotificationsController;
 import org.telegram.messenger.SendMessagesHelper;
@@ -366,6 +369,7 @@ public final class HookInit {
         
         tryHook("ProfileActivity.createActionBarMenu", ProfileActivity.class, "createActionBarMenu", new ProfileMenuShadowban(), Boolean.TYPE);
         GhostMenuHelper.registerPluginMenuItem();
+        registerGhostPill();
 
         try {
             Class<?> drawerMenuViewClass = Class.forName("com.exteragram.messenger.drawer.DrawerMenuView");
@@ -425,6 +429,24 @@ public final class HookInit {
             NotificationCenter.getGlobalInstance().addObserver(activeAccountObserver, NotificationCenter.activeAccountChanged);
         } catch (Throwable t) {
             Main.log("Failed to register activeAccountObserver: %s", t.getMessage());
+        }
+    }
+
+    private void registerGhostPill() {
+        if (!ni.shikatu.re_extera.utils.ForkCompat.isExteraGram()) {
+            return;
+        }
+        try {
+            PillRegistry.register(new PillRegistry.PillInfo(
+                    ni.shikatu.re_extera.ui.pills.GhostPill.PILL_ID,
+                    Localization.GHOST_MODE,
+                    ni.shikatu.re_extera.utils.Res.drawable("ghost", R.drawable.ghost),
+                    org.telegram.ui.Components.IconBackgroundColors.PURPLE.top,
+                    org.telegram.ui.Components.IconBackgroundColors.PURPLE.bottom,
+                    ni.shikatu.re_extera.ui.pills.GhostPill::new
+            ));
+        } catch (Throwable t) {
+            Main.log("Failed to register ghost pill: %s", t.getMessage());
         }
     }
 
@@ -499,5 +521,9 @@ public final class HookInit {
         this.hooks.clear();
         PreventDeletedStreamLoop.clear();
         GhostMenuHelper.unregisterPluginMenuItem();
+        try {
+            PillRegistry.unregister(ni.shikatu.re_extera.ui.pills.GhostPill.PILL_ID);
+        } catch (Throwable ignored) {
+        }
     }
 }
