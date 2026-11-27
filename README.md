@@ -24,16 +24,20 @@ Plugin for exteraGram that adds ghost mode, deleted message recovery, and variou
 ### Building
 
 **Requirements**
-- Android SDK
+- Android SDK (compileSdk 37)
 - Android NDK
 - JDK 21
-- Python 3.x
+- Python 3.11
 - Node.js + pnpm
 
 ```bash
 git clone https://github.com/fossSquad/re-extera.git
 cd re-extera
 git submodule update --init --recursive --depth=1
+
+# exteraGram sources are built as a composite build.
+# Create libs/exteraGram/API_KEYS (dummy values are enough for compiling the plugin);
+# see libs/exteraGram/README.md for the format.
 
 # (Optional) Install TypeScript loader dependencies (required once for Inugram before building loader)
 pnpm --dir loader/typescript install

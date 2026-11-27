@@ -15,11 +15,14 @@ Android plugin for exteraGram and Inugram (Telegram forks) loaded at runtime via
 
 ## Build commands (exact)
 
-**Requirements**: JDK 21, Android SDK (compileSdk 35, build-tools with d8, Android NDK), Python 3.x, Node.js + pnpm.
+**Requirements**: JDK 21, Android SDK (compileSdk 37, build-tools with d8, Android NDK), Python 3.11, Node.js + pnpm.
 
 ```bash
-# Initialize Telegram submodule (required for buildDex):
+# Initialize the exteraGram source submodule (required for buildDex):
 git submodule update --init --recursive --depth=1
+
+# exteraGram is consumed as a composite build; provide its build keys once:
+# create libs/exteraGram/API_KEYS using the template from libs/exteraGram/README.md
 
 # (Optional) Install TypeScript loader dependencies (required once for Inugram before building loader):
 pnpm --dir loader/typescript install
@@ -43,8 +46,7 @@ pnpm --dir loader/typescript install
 re-extera/
 ├── build.gradle                  # Android library build script
 ├── libs/
-│   ├── Telegram/                 # Submodule: TMessagesProj source (required for buildDex)
-│   └── exteragram.jar           # compileOnly dependency (exteraGram SDK stubs)
+│   └── exteraGram/              # Submodule: TMessagesProj source (required for buildDex)
 ├── loader/
 │   ├── python/                   # Python loader for exteraGram
 │   │   ├── build.py              # Concatenation and syntax-checking script
@@ -92,8 +94,11 @@ re-extera/
     │   ├── DeletedMessagesInChatFragment.java
     │   ├── ExclusionsFragment.java
     │   ├── RegexFiltersFragment.java
-    │   └── ShadowbanDialog.java
+    │   ├── ShadowbanDialog.java
+    │   └── pills/
+    │       └── GhostPill.java    # Ghost mode toggle in exteraGram Pill Stack
     └── utils/                    # Utility classes
+        ├── ExteraMenuCompat.java # exteraGram 13.2.x main-menu API bridge
         ├── ForkCompat.java       # Compatibility layer between exteraGram and Inugram
         ├── GhostMenuHelper.java  # Helper for long-press ghost mode menus
         ├── MessageForwarder.java # Logic for redirecting deleted/edited messages
@@ -110,8 +115,7 @@ re-extera/
 - **Settings**: SharedPreferences file `"re_extera"` via `Settings.java`.
 - **Ghost mode**: Intercepts `ConnectionsManager.sendRequestInternal` to block typing/reading/online/stories requests. Request types defined in `Defaults.java`.
 - **Dependencies**:
-  - `libs/Telegram`: git submodule providing `org.telegram:TMessagesProj` source, included via Gradle composite build (`includeBuild 'libs/Telegram'`). Required to compile against Telegram internals.
-  - `libs/exteragram.jar`: `compileOnly` dependency containing exteraGram SDK stubs.
+  - `libs/exteraGram`: git submodule providing the full exteraGram source, included via Gradle composite build (`includeBuild 'libs/exteraGram'`). Its `TMessagesProj` module supplies both the Telegram internals and the `com.exteragram.messenger` API, so no SDK jar is needed.
   - `Aliuhook`: runtime hook engine.
 - **Versioning**:
   - Tagged builds: tag name stripped of `v` prefix (e.g. `2.9.2-13.2.1` or `2.9.2`).
@@ -193,7 +197,7 @@ To debug the plugin locally, you must have an Android device connected via ADB w
 
 ### Pushing builds (.plugin)
 
-**Requirements**: device connected via ADB, Python 3.x, `Developer mode` enabled on phone in "Plugins" section _(`exteraGram Settings` -> `Plugins` -> Settings icon top right -> `Developer mode`)_
+**Requirements**: device connected via ADB, Python 3.11, `Developer mode` enabled on phone in "Plugins" section _(`exteraGram Settings` -> `Plugins` -> Settings icon top right -> `Developer mode`)_
 
 1. Build the .plugin using instructions in `Build commands` section
 
