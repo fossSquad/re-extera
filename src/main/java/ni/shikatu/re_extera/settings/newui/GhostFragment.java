@@ -79,6 +79,7 @@ public class GhostFragment extends BasePreferencesActivityExtended {
             Settings.setNoReadStories(true);
         }
         GhostMenuHelper.syncOnlineStatus();
+        GhostMenuHelper.notifyGhostStateChanged();
         this.listView.adapter.update(true);
     }
 
@@ -182,6 +183,7 @@ public class GhostFragment extends BasePreferencesActivityExtended {
         items.add(UItemUtils.setLinkAlias(UItem.asButton(GhostIds.USE_SCHEDULE_ID.getId(), Localization.USE_SCHEDULE, getScheduleString()), "reExteraUseSchedule", this));
         items.add(UItemUtils.setLinkAlias(UItem.asButton(GhostIds.SEND_SILENCE_ID.getId(), Localization.SEND_SILENCE, getSilenceString()), "reExteraSendSilence", this));
         items.add(UItemUtils.setLinkAlias(UItem.asButton(GhostIds.STORY_GHOST_MODE_ID.getId(), Localization.STORY_GHOST_MODE, getStoryGhostModeString()), "reExteraStoryGhostMode", this));
+        items.add(UItemUtils.setLinkAlias(UItem.asCheck(GhostIds.ADD_GHOST_TO_DRAWER_ID.getId(), Localization.GHOST_IN_DRAWER).setChecked(GhostMenuHelper.isGhostMenuVisible()), "reExteraGhostInDrawer", this));
         items.add(UItemUtils.asShadow());
         items.add(UItemUtils.setLinkAlias(UItem.asButton(GhostIds.EXCLUSIONS_BUTTON_ID.getId(), Localization.EXCLUSIONS), "reExteraExclusions", this));
     }
@@ -240,6 +242,7 @@ public class GhostFragment extends BasePreferencesActivityExtended {
             case 10:
                 GhostMenuHelper.setGhostMenuVisible(!GhostMenuHelper.isGhostMenuVisible());
                 refreshCheckBox(item, position, GhostMenuHelper.isGhostMenuVisible());
+                GhostMenuHelper.notifyGhostStateChanged();
                 getNotificationCenter().postNotificationName(NotificationCenter.mainUserInfoChanged, new Object[0]);
                 break;
             case 11:
