@@ -10,7 +10,7 @@ import java.util.Map;
 /**
  * Resource id resolution that works on both exteraGram and Inugram.
  *
- * Resource ids are compiled into the DEX from exteragram.jar, and exteraGram's
+ * Resource ids are compiled into the DEX from the exteraGram sources, and exteraGram's
  * resource table differs from Inugram's, so baked ids point to the wrong entries
  * (or to nothing) on other forks. On exteraGram the baked id is returned as-is;
  * on other forks the id is looked up by name in the running app's resource table.

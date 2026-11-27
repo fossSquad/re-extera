@@ -1,4 +1,4 @@
-[submodule "libs/Telegram"]
-	path = libs/Telegram
-	url = https://github.com/DrKLO/Telegram.git
+[submodule "libs/exteraGram"]
+	path = libs/exteraGram
+	url = git@github.com:exteraSquad/exteraGram.git
 	shallow = true

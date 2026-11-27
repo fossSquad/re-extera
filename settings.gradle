@@ -7,13 +7,22 @@ pluginManagement {
 }
 rootProject.name = 're-extera'
 
-def telegramSettings = file('libs/Telegram/settings.gradle')
-if (telegramSettings.exists()) {
-    includeBuild('libs/Telegram') {
+def exteraGramSettings = file('libs/exteraGram/settings.gradle')
+if (exteraGramSettings.exists()) {
+    // The included build is its own Gradle root and does not see our
+    // local.properties. Mirror it so sdk.dir and python.build keep working.
+    def rootLocalProperties = file('local.properties')
+    def exteraLocalProperties = file('libs/exteraGram/local.properties')
+    if (rootLocalProperties.exists() && !exteraLocalProperties.exists()) {
+        exteraLocalProperties.text = rootLocalProperties.text
+    }
+    // exteraGram is source-first: its TMessagesProj module provides both the
+    // Telegram classes and the com.exteragram.messenger API.
+    includeBuild('libs/exteraGram') {
         dependencySubstitution {
             substitute module('org.telegram:TMessagesProj') using project(':TMessagesProj')
         }
     }
 } else {
-    logger.warn("'libs/Telegram' is not initialized. Run 'git submodule update --init --recursive --depth=1'.")
+    logger.warn("'libs/exteraGram' is not initialized. Run 'git submodule update --init --recursive --depth=1'.")
 }

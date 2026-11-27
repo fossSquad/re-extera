@@ -28,35 +28,43 @@ jobs:
     steps:
     - uses: actions/checkout@v7
 
-    - name: Get Telegram submodule SHA
-      id: tg_submodule
-      run: echo "sha=$(git rev-parse HEAD:libs/Telegram)" >> $GITHUB_OUTPUT
+    - name: Get exteraGram submodule SHA
+      id: extera_submodule
+      run: echo "sha=$(git rev-parse HEAD:libs/exteraGram)" >> $GITHUB_OUTPUT
 
-    - name: Cache Telegram source
-      id: cache_telegram
+    - name: Cache exteraGram source
+      id: cache_extera
       uses: actions/cache@v6
       with:
         # Only the working tree is needed: submodule init is skipped on a cache hit.
-        path: libs/Telegram
-        key: telegram-submodule-${{ steps.tg_submodule.outputs.sha }}
+        path: libs/exteraGram
+        key: exteragram-submodule-${{ steps.extera_submodule.outputs.sha }}-v2
 
-    - name: Initialize Telegram source
-      if: steps.cache_telegram.outputs.cache-hit != 'true'
-      run: git submodule update --init --recursive --depth=1
+    - name: Map SSH submodule URL to HTTPS
+      run: git config --global url."https://github.com/".insteadOf "git@github.com:"
 
-    - name: Get Telegram NDK version
-      id: tg_ndk
+    - name: Initialize exteraGram source
+      if: steps.cache_extera.outputs.cache-hit != 'true'
       run: |
-        NDK_VER=$(grep -m1 'ndkVersion' libs/Telegram/TMessagesProj/build.gradle | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
+        # buildDex only compiles classes, so native submodules are not needed.
+        git submodule update --init --depth=1 libs/exteraGram
+        git -C libs/exteraGram submodule update --init --depth=1 \
+          TMessagesProj/lib/jlatexmath \
+          TMessagesProj_Modules/media
+
+    - name: Get exteraGram NDK version
+      id: extera_ndk
+      run: |
+        NDK_VER=$(grep -m1 'ndkVersion' libs/exteraGram/TMessagesProj/build.gradle | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
         echo "version=$NDK_VER" >> $GITHUB_OUTPUT
 
     # Caching avoids re-downloading the Android NDK (~1.5 GB) during AGP configuration.
     - name: Cache Android NDK
-      if: steps.tg_ndk.outputs.version != ''
+      if: steps.extera_ndk.outputs.version != ''
       uses: actions/cache@v6
       with:
-        path: /usr/local/lib/android/sdk/ndk/${{ steps.tg_ndk.outputs.version }}
-        key: ndk-${{ steps.tg_ndk.outputs.version }}
+        path: /usr/local/lib/android/sdk/ndk/${{ steps.extera_ndk.outputs.version }}
+        key: ndk-${{ steps.extera_ndk.outputs.version }}
 
     - name: Set up JDK 21
       uses: actions/setup-java@v6
@@ -82,7 +90,25 @@ jobs:
     - name: Set up Python
       uses: actions/setup-python@v7
       with:
-        python-version: '3.x'
+        python-version: '3.11'
+
+    - name: Create exteraGram local.properties
+      run: |
+        cat > libs/exteraGram/local.properties <<EOF
+        sdk.dir=$ANDROID_HOME
+        python.build=$(command -v python3.11)
+        EOF
+
+    - name: Create dummy exteraGram API keys
+      run: |
+        cat > libs/exteraGram/API_KEYS <<'EOF'
+        APP_ID = 123456
+        APP_HASH = "abcdef0123456789abcdef0123456789"
+        MAPS_V2_API = placeholder
+        SIGNING_KEY_PASSWORD = placeholder
+        SIGNING_KEY_ALIAS = placeholder
+        SIGNING_KEY_STORE_PASSWORD = placeholder
+        EOF
 
     - name: Grant execute permission for gradlew
       run: chmod +x ./gradlew

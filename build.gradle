@@ -1,8 +1,9 @@
 plugins {
-    id 'com.android.library' version '8.13.2'
+    id 'com.android.library' version '9.1.1'
 }
 
 import org.gradle.api.DefaultTask
+import org.gradle.api.attributes.Attribute
 import org.gradle.api.file.DirectoryProperty
 import org.gradle.api.tasks.InputDirectory
 import org.gradle.api.tasks.TaskAction
@@ -70,7 +71,7 @@ def getVersionName(Project project) {
 
 android {
     namespace = 'ni.shikatu.re_extera'
-    compileSdk 35
+    compileSdkVersion 37
 
     buildFeatures {
         buildConfig = true
@@ -92,8 +93,8 @@ android {
         }
     }
     compileOptions {
-        sourceCompatibility JavaVersion.VERSION_11
-        targetCompatibility JavaVersion.VERSION_11
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
     }
 }
 
@@ -187,9 +188,12 @@ abstract class AarToDexTask extends DefaultTask {
 
 gradle.taskGraph.whenReady { taskGraph ->
     if (taskGraph.hasTask(":aarToDex") || taskGraph.hasTask(":buildDex") || taskGraph.hasTask(":assembleRelease")) {
-        def telegramSubmodule = file("libs/Telegram")
+        def telegramSubmodule = file("libs/exteraGram")
         if (!telegramSubmodule.exists() || !new File(telegramSubmodule, "build.gradle").exists()) {
-            throw new GradleException("Submodule 'libs/Telegram' is not initialized. Run 'git submodule update --init --recursive --depth=1'.")
+            throw new GradleException("Submodule 'libs/exteraGram' is not initialized. Run 'git submodule update --init --recursive --depth=1'.")
+        }
+        if (!new File(telegramSubmodule, "API_KEYS").exists()) {
+            throw new GradleException("libs/exteraGram/API_KEYS is missing. Copy the template from exteraGram/README.md and fill it with any values.")
         }
     }
 }
@@ -245,7 +249,7 @@ tasks.register("aarToDex", AarToDexTask) {
         }
     }
 
-    def compileSdkVer = android.compileSdk ?: 35
+    def compileSdkVer = android.compileSdk ?: 37
     def minSdkVer = android.defaultConfig.minSdk ?: 26
 
     if (resolvedD8 != null) {
@@ -253,7 +257,18 @@ tasks.register("aarToDex", AarToDexTask) {
         buildToolsVersion.set(resolvedBuildToolsVersion)
     }
     if (sdkDir != null) {
-        androidJar.set(project.file("${sdkDir}/platforms/android-${compileSdkVer}/android.jar"))
+        def platformDir = new File(sdkDir, "platforms/android-${compileSdkVer}")
+        if (!new File(platformDir, "android.jar").exists()) {
+            // Preview SDK platforms are installed as android-<major>.<minor>.
+            def platformRoot = new File(sdkDir, "platforms")
+            def matched = platformRoot.isDirectory() ? platformRoot.listFiles()?.findAll { dir ->
+                dir.name ==~ /android-${compileSdkVer}(\.\d+)?/ && new File(dir, "android.jar").exists()
+            }?.sort { a, b -> a.name <=> b.name }?.last() : null
+            if (matched != null) {
+                platformDir = matched
+            }
+        }
+        androidJar.set(new File(platformDir, "android.jar"))
     }
     minSdk.set(minSdkVer)
 }
@@ -321,8 +336,14 @@ repositories {
     maven { url = 'https://maven.aliucord.com/snapshots' }
 }
 dependencies {
-    compileOnly 'org.telegram:TMessagesProj'
-    compileOnly files('libs/exteragram.jar')
+    // Only the "full" flavor contains the plugins API. Select the universal
+    // ARM release variant of exteraGram explicitly.
+    def variantAttrClass = com.android.build.gradle.internal.attributes.VariantAttr
+    compileOnly('org.telegram:TMessagesProj') {
+        attributes {
+            attribute(Attribute.of(variantAttrClass), objects.named(variantAttrClass, 'fullAfatRelease'))
+        }
+    }
     compileOnly 'com.aliucord:Aliuhook:1.1.3'
     compileOnly 'androidx.appcompat:appcompat:1.7.1'
     compileOnly 'com.google.android.material:material:1.13.0'
