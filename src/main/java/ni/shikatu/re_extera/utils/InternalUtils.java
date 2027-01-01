@@ -3,8 +3,10 @@ package ni.shikatu.re_extera.utils;
 import android.view.View;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
@@ -25,11 +27,132 @@ import org.telegram.ui.ChatActivity;
 import org.telegram.ui.LaunchActivity;
 
 public final class InternalUtils {
+    public static final int COUNTER_MENTIONS = 1;
+    public static final int COUNTER_REACTIONS = 2;
+    public static final int COUNTER_POLL_VOTES = 4;
+
     private static final Method markMessagesAsDeleted;
     public static final Method sendSecretMessageRead;
     private static final Method updateDialogs;
+    private static final Map<Integer, Map<Long, Integer>> pendingReadCounters = new HashMap<>();
 
     private InternalUtils() {
+    }
+
+    public static synchronized void markPendingReadCounters(int currentAccount, long dialogId, int mask) {
+        if (dialogId == 0 || mask == 0) {
+            return;
+        }
+        Map<Long, Integer> map = pendingReadCounters.get(currentAccount);
+        if (map == null) {
+            map = new HashMap<>();
+            pendingReadCounters.put(currentAccount, map);
+        }
+        Integer current = map.get(dialogId);
+        map.put(dialogId, Integer.valueOf((current != null ? current.intValue() : 0) | mask));
+    }
+
+    public static synchronized int getPendingReadCounters(int currentAccount, long dialogId) {
+        Map<Long, Integer> map = pendingReadCounters.get(currentAccount);
+        if (map == null) {
+            return 0;
+        }
+        Integer value = map.get(dialogId);
+        return value != null ? value.intValue() : 0;
+    }
+
+    public static synchronized void clearPendingReadCounters(int currentAccount, long dialogId, int mask) {
+        Map<Long, Integer> map = pendingReadCounters.get(currentAccount);
+        if (map == null) {
+            return;
+        }
+        Integer current = map.get(dialogId);
+        if (current == null) {
+            return;
+        }
+        int remaining = current.intValue() & ~mask;
+        if (remaining == 0) {
+            map.remove(dialogId);
+            if (map.isEmpty()) {
+                pendingReadCounters.remove(currentAccount);
+            }
+        } else {
+            map.put(dialogId, Integer.valueOf(remaining));
+        }
+    }
+
+    /**
+     * Clears unread mention/reaction/poll counters on the device without sending
+     * read requests to the server. Returns a bitmask of cleared counter types.
+     */
+    public static int clearUnreadCountersLocally(int currentAccount, long dialogId, long topicId) {
+        int mask = 0;
+        try {
+            MessagesController mc = MessagesController.getInstance(currentAccount);
+            if (mc == null) {
+                return 0;
+            }
+            Object dialog = TlCompat.getDialog(currentAccount, dialogId);
+            Object topicsController = TlCompat.call(mc, "getTopicsController");
+            Object source = dialog;
+            if (topicId != 0 && topicsController != null) {
+                source = TlCompat.call(topicsController, "findTopic", Long.valueOf(-dialogId), Long.valueOf(topicId));
+            }
+            if (source != null) {
+                if (TlCompat.i(source, "unread_mentions_count") > 0) {
+                    mask |= COUNTER_MENTIONS;
+                }
+                if (TlCompat.i(source, "unread_reactions_count") > 0) {
+                    mask |= COUNTER_REACTIONS;
+                }
+                if (TlCompat.i(source, "unread_poll_votes_count") > 0) {
+                    mask |= COUNTER_POLL_VOTES;
+                }
+            } else if (topicId != 0) {
+                mask |= COUNTER_MENTIONS | COUNTER_REACTIONS | COUNTER_POLL_VOTES;
+            }
+            if (mask == 0) {
+                return 0;
+            }
+            Object storage = MessagesStorage.getInstance(currentAccount);
+            if ((mask & COUNTER_MENTIONS) != 0) {
+                TlCompat.call(storage, "resetMentionsCount", Long.valueOf(dialogId), Long.valueOf(topicId), Integer.valueOf(0));
+            }
+            if ((mask & COUNTER_REACTIONS) != 0) {
+                if (topicId == 0 && dialog != null) {
+                    TlCompat.set(dialog, "unread_reactions_count", Integer.valueOf(0));
+                }
+                if (topicsController != null) {
+                    if (topicId != 0) {
+                        TlCompat.call(topicsController, "markAllReactionsAsRead", Long.valueOf(-dialogId), Long.valueOf(topicId));
+                    } else {
+                        TlCompat.call(topicsController, "markAllReactionsAsRead", Long.valueOf(-dialogId));
+                    }
+                }
+                TlCompat.call(storage, "updateUnreadReactionsCount", Long.valueOf(dialogId), Long.valueOf(topicId), Integer.valueOf(0));
+            }
+            if ((mask & COUNTER_POLL_VOTES) != 0) {
+                if (topicId == 0 && dialog != null) {
+                    TlCompat.set(dialog, "unread_poll_votes_count", Integer.valueOf(0));
+                }
+                if (topicsController != null) {
+                    if (topicId != 0) {
+                        TlCompat.call(topicsController, "markAllPollVotesAsRead", Long.valueOf(-dialogId), Long.valueOf(topicId));
+                    } else {
+                        TlCompat.call(topicsController, "markAllPollVotesAsRead", Long.valueOf(-dialogId));
+                    }
+                }
+                TlCompat.call(storage, "updateUnreadPollVotesCount", Long.valueOf(dialogId), Long.valueOf(topicId), Integer.valueOf(0));
+            }
+            if ((mask & (COUNTER_REACTIONS | COUNTER_POLL_VOTES)) != 0) {
+                NotificationCenter.getInstance(currentAccount).postNotificationName(
+                        NotificationCenter.updateInterfaces,
+                        Integer.valueOf(MessagesController.UPDATE_MASK_REACTIONS_READ));
+            }
+        } catch (Throwable t) {
+            Main.log("clearUnreadCountersLocally failed: %s", t.getMessage());
+        }
+        return mask;
     }
 
     static {

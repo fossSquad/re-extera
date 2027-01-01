@@ -6,6 +6,7 @@ import ni.shikatu.re_extera.Main;
 import ni.shikatu.re_extera.db.ReExteraDb;
 import ni.shikatu.re_extera.settings.Settings;
 import ni.shikatu.re_extera.utils.AccountUtils;
+import ni.shikatu.re_extera.utils.InternalUtils;
 import ni.shikatu.re_extera.utils.ServerReadTracker;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.MessagesController;
@@ -75,30 +76,12 @@ public class MarkDialogAsRead extends XC_MethodHook {
                     ? (Long) param.args[5]
                     : 0L;
             long topicId = threadId != 0 ? threadId : 0L;
-            MessagesController mc = MessagesController.getInstance(currentAccount);
-            if (mc == null) {
-                return;
-            }
-            Object dialog = TlCompat.getDialog(currentAccount, dialogId);
-            if (topicId != 0 || (dialog != null && (TlCompat.i(dialog, "unread_mentions_count") > 0
-                    || TlCompat.i(dialog, "unread_reactions_count") > 0
-                    || TlCompat.i(dialog, "unread_poll_votes_count") > 0))) {
-                invokeLocalRead(mc, "markMentionsAsRead", dialogId, topicId);
-                invokeLocalRead(mc, "markReactionsAsRead", dialogId, topicId);
-                invokeLocalRead(mc, "markPollVotesAsRead", dialogId, topicId);
+            int cleared = InternalUtils.clearUnreadCountersLocally(currentAccount, dialogId, topicId);
+            if (cleared != 0) {
+                InternalUtils.markPendingReadCounters(currentAccount, dialogId, cleared);
             }
         } catch (Throwable t) {
             Main.log("Read locally reaction/mention hook failed: %s", t.getMessage());
-        }
-    }
-
-    private void invokeLocalRead(MessagesController mc, String methodName, long dialogId, long topicId) {
-        try {
-            java.lang.reflect.Method method = mc.getClass().getMethod(methodName, Long.TYPE, Long.TYPE);
-            method.invoke(mc, Long.valueOf(dialogId), Long.valueOf(topicId));
-        } catch (NoSuchMethodException ignored) {
-        } catch (Throwable t) {
-            Main.log("Read locally %s failed: %s", methodName, t.getMessage());
         }
     }
 

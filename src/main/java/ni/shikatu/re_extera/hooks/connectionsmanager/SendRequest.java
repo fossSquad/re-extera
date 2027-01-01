@@ -13,6 +13,7 @@ import ni.shikatu.re_extera.utils.ServerReadTracker;
 import ni.shikatu.re_extera.utils.TlCompat;
 import ni.shikatu.re_extera.hooks.userconfig.isPremium;
 import org.telegram.messenger.ChatObject;
+import org.telegram.messenger.MessagesController;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.RequestDelegateTimestamp;
@@ -57,12 +58,12 @@ public class SendRequest extends XC_MethodHook {
                 handleLocalEmojiStatus(param, currentAccount, request);
                 return;
             }
-            if (Defaults.isReadingRequest(request)) {
-                applyReadingPolicy(param, currentAccount, request);
-                return;
-            }
             if (Settings.getReadOnInteract() && isInteractionRequest(request)) {
                 dispatchReadOnInteract(currentAccount, request);
+                return;
+            }
+            if (Defaults.isReadingRequest(request)) {
+                applyReadingPolicy(param, currentAccount, request);
                 return;
             }
             if (Defaults.isTypingRequest(request)) {
@@ -136,26 +137,98 @@ public class SendRequest extends XC_MethodHook {
                 || TlCompat.is(object, "TLMethod_messages_editMessage");
     }
 
+    private static boolean isCounterReadRequest(TLObject update) {
+        return TlCompat.is(update, "TLMethod_messages_readMentions")
+                || TlCompat.is(update, "TLMethod_messages_readReactions")
+                || TlCompat.is(update, "TLMethod_messages_readPollVotes");
+    }
+
     private static boolean isInteractionRequest(TLObject update) {
-        return TlCompat.is(update, "TLMethod_messages_sendReaction")
+        if (TlCompat.is(update, "TLMethod_messages_sendEncrypted",
+                "TLMethod_messages_sendEncryptedFile",
+                "TL_messages_sendEncryptedMultiMedia",
+                "TLMethod_messages_sendEncryptedService")) {
+            return false;
+        }
+        return Defaults.isSendMessageRequest(update)
                 || TlCompat.is(update, "TLMethod_messages_sendVote")
-                || TlCompat.is(update, "TLMethod_messages_readMentions")
-                || TlCompat.is(update, "TL_messages_sendMessage")
-                || TlCompat.is(update, "TLMethod_messages_forwardMessages");
+                || TlCompat.is(update, "TLMethod_messages_forwardMessages", "TL_messages_forwardMessage")
+                || isCounterReadRequest(update);
+    }
+
+    private static int counterMask(TLObject request) {
+        if (TlCompat.is(request, "TLMethod_messages_readMentions")) {
+            return InternalUtils.COUNTER_MENTIONS;
+        }
+        if (TlCompat.is(request, "TLMethod_messages_readReactions")) {
+            return InternalUtils.COUNTER_REACTIONS;
+        }
+        if (TlCompat.is(request, "TLMethod_messages_readPollVotes")) {
+            return InternalUtils.COUNTER_POLL_VOTES;
+        }
+        return 0;
     }
 
     private static void dispatchReadOnInteract(int currentAccount, TLObject update) {
         Main.log("SendRequest: read-on-interact dispatched for %s", update.getClass().getSimpleName());
-        if (TlCompat.is(update, "TLMethod_messages_sendReaction")) {
-            InternalUtils.sendReadMessage(currentAccount, TlCompat.field(update, "peer"), TlCompat.i(update, "msg_id"), false);
+        if (isCounterReadRequest(update)) {
+            Object peer = TlCompat.field(update, "peer");
+            long dialogId = TlCompat.peerDialogId(peer);
+            int mask = counterMask(update);
+            if (dialogId != 0 && mask != 0) {
+                InternalUtils.clearPendingReadCounters(currentAccount, dialogId, mask);
+            }
             return;
         }
-        if (TlCompat.is(update, "TLMethod_messages_sendVote")) {
-            InternalUtils.sendReadMessage(currentAccount, TlCompat.field(update, "peer"), TlCompat.i(update, "msg_id"), false);
-        } else if (TlCompat.is(update, "TL_messages_sendMessage")) {
-            InternalUtils.sendReadMessage(currentAccount, TlCompat.field(update, "peer"), 0, false);
-        } else if (TlCompat.is(update, "TLMethod_messages_forwardMessages")) {
-            InternalUtils.sendReadMessage(currentAccount, TlCompat.field(update, "to_peer"), 0, false);
+        Object peer = TlCompat.is(update, "TLMethod_messages_forwardMessages")
+                ? TlCompat.field(update, "to_peer")
+                : TlCompat.field(update, "peer");
+        if (peer == null) {
+            return;
+        }
+        long dialogId = TlCompat.peerDialogId(peer);
+        int maxId = 0;
+        if (dialogId != 0) {
+            Object dialog = TlCompat.getDialog(currentAccount, dialogId);
+            if (dialog != null) {
+                maxId = TlCompat.i(dialog, "top_message");
+            }
+        }
+        InternalUtils.sendReadMessage(currentAccount, peer, maxId, false);
+        if (dialogId != 0) {
+            markUnreadCountersRead(currentAccount, dialogId);
+        }
+    }
+
+    private static void markUnreadCountersRead(int currentAccount, long dialogId) {
+        try {
+            Object mc = MessagesController.getInstance(currentAccount);
+            if (mc == null) {
+                return;
+            }
+            Object dialog = TlCompat.getDialog(currentAccount, dialogId);
+            int pending = InternalUtils.getPendingReadCounters(currentAccount, dialogId);
+            int clearedMask = 0;
+            if ((pending & InternalUtils.COUNTER_MENTIONS) != 0
+                    || (dialog != null && TlCompat.i(dialog, "unread_mentions_count") > 0)) {
+                TlCompat.call(mc, "markMentionsAsRead", Long.valueOf(dialogId), Long.valueOf(0));
+                clearedMask |= InternalUtils.COUNTER_MENTIONS;
+            }
+            if ((pending & InternalUtils.COUNTER_REACTIONS) != 0
+                    || (dialog != null && TlCompat.i(dialog, "unread_reactions_count") > 0)) {
+                TlCompat.call(mc, "markReactionsAsRead", Long.valueOf(dialogId), Long.valueOf(0));
+                clearedMask |= InternalUtils.COUNTER_REACTIONS;
+            }
+            if ((pending & InternalUtils.COUNTER_POLL_VOTES) != 0
+                    || (dialog != null && TlCompat.i(dialog, "unread_poll_votes_count") > 0)) {
+                TlCompat.call(mc, "markPollVotesAsRead", Long.valueOf(dialogId), Long.valueOf(0));
+                clearedMask |= InternalUtils.COUNTER_POLL_VOTES;
+            }
+            if (clearedMask != 0) {
+                InternalUtils.clearPendingReadCounters(currentAccount, dialogId, clearedMask);
+            }
+        } catch (Throwable t) {
+            Main.log("SendRequest: markUnreadCountersRead failed: %s", t.getMessage());
         }
     }
 
@@ -217,6 +290,12 @@ public class SendRequest extends XC_MethodHook {
         }
 
         if (shouldBlock) {
+            if (dialogId != 0) {
+                int counterReadMask = counterMask(request);
+                if (counterReadMask != 0) {
+                    InternalUtils.markPendingReadCounters(currentAccount, dialogId, counterReadMask);
+                }
+            }
             RequestDelegate onCompleteOrig = param.args.length > 1 && param.args[1] instanceof RequestDelegate ? (RequestDelegate) param.args[1] : null;
             RequestDelegateTimestamp onCompleteTimestamp = param.args.length > 2 && param.args[2] instanceof RequestDelegateTimestamp ? (RequestDelegateTimestamp) param.args[2] : null;
             TLObject fakeRes;
@@ -255,11 +334,19 @@ public class SendRequest extends XC_MethodHook {
                 } catch (Throwable ignored) {}
             }
             param.setResult((Object) null);
-        } else if (dialogId != 0 && (TlCompat.is(request, "TLMethod_messages_readHistory") || TlCompat.is(request, "TLMethod_channels_readHistory"))) {
-            int maxId = TlCompat.i(request, "max_id");
-            if (maxId > 0) {
-                ServerReadTracker.update(currentAccount, dialogId, maxId);
-                MessageUtils.forceUpdateAllVisibleViews(currentAccount, dialogId);
+        } else {
+            if (dialogId != 0) {
+                int counterReadMask = counterMask(request);
+                if (counterReadMask != 0) {
+                    InternalUtils.clearPendingReadCounters(currentAccount, dialogId, counterReadMask);
+                }
+            }
+            if (dialogId != 0 && (TlCompat.is(request, "TLMethod_messages_readHistory") || TlCompat.is(request, "TLMethod_channels_readHistory"))) {
+                int maxId = TlCompat.i(request, "max_id");
+                if (maxId > 0) {
+                    ServerReadTracker.update(currentAccount, dialogId, maxId);
+                    MessageUtils.forceUpdateAllVisibleViews(currentAccount, dialogId);
+                }
             }
         }
     }
