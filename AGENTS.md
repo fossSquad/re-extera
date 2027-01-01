@@ -118,7 +118,7 @@ re-extera/
   - `libs/exteraGram`: git submodule providing the full exteraGram source, included via Gradle composite build (`includeBuild 'libs/exteraGram'`). Its `TMessagesProj` module supplies both the Telegram internals and the `com.exteragram.messenger` API, so no SDK jar is needed.
   - `Aliuhook`: runtime hook engine.
 - **Versioning**:
-  - Tagged builds: tag name stripped of `v` prefix (e.g. `2.9.2-13.2.1-13.5.0` or `2.9.2`).
+  - Tagged builds: tag name stripped of `v` prefix (e.g. `1.9.10-13.2.2-13.5.0` or `1.9.10`).
   - Dev builds: `${yyyyMMddHHmmss}-${commit}` (e.g. `20261113125234-de8e75a`), derived from latest git commit timestamp (`git log -1 --format=%cd --date=format:%Y%m%d%H%M%S`) for reproducible builds, falling back to current date.
   - Tag format `v<plugin_ver>-<min_tg_ver>-<max_tg_ver>` for version ranges. Legacy `v<plugin_ver>-<tg_ver>` tags remain supported by the loader.
 
@@ -126,13 +126,13 @@ re-extera/
 
 - GitHub Actions on push to master/main or `v*` tags
 - Artifacts: `classes.dex`, `loader.plugin`, and `loader.inu.js` per commit (dev artifacts on nightly.link)
-- Release tags: `v<plugin_ver>-<min_tg_ver>-<max_tg_ver>` → release named `v<plugin_ver> for <min_tg_ver>-<max_tg_ver>` (e.g. `v2.9.2 for 13.2.1-13.5.0`); legacy `v<plugin_ver>-<tg_ver>` → `v<plugin_ver> for <tg_ver>`
+- Release tags: `v<plugin_ver>-<min_tg_ver>-<max_tg_ver>` → release named `v<plugin_ver> for <min_tg_ver>-<max_tg_ver>` (e.g. `v1.9.10 for 13.2.2-13.5.0`); legacy `v<plugin_ver>-<tg_ver>` → `v<plugin_ver> for <tg_ver>`
 - Loader channels: "Release" (stable GitHub releases) and "Dev" (latest CI artifact)
 
 ## Loader behavior
 
-- **Python loader (`loader.plugin`)**: Runs inside exteraGram's plugin engine (`__id__ = "re_extera_loader"`, `__version__ = "2.9.2"`, min exteraGram version: `12.8.1` from `loader/python/metadata.py`). On load: checks local path → cache → downloads fresh DEX. Tries `InMemoryDexClassLoader` first, falls back to `DexClassLoader` from file.
-- **TypeScript loader (`loader.inu.js`)**: Runs inside Inugram's plugin engine (`id: "re_extera_loader"`, `version: "2.9.2"` from `loader/typescript/inu.config.ts`). Loads DEX via QuickJS JVM bridge.
+- **Python loader (`loader.plugin`)**: Runs inside exteraGram's plugin engine (`__id__ = "re_extera_loader"`, `__version__ = "2.9.3"`, min exteraGram version: `12.8.1` from `loader/python/metadata.py`). On load: checks local path → cache → downloads fresh DEX. Tries `InMemoryDexClassLoader` first, falls back to `DexClassLoader` from file.
+- **TypeScript loader (`loader.inu.js`)**: Runs inside Inugram's plugin engine (`id: "re_extera_loader"`, `version: "2.9.3"` from `loader/typescript/inu.config.ts`). Loads DEX via QuickJS JVM bridge.
 - **Update logic (both loaders)**:
   1. Check configured update channel (Release vs Dev)
   2. Query GitHub API for releases or CI artifact (nightly.link); release tags are matched against the client Telegram version by their `v<plugin>-<min>-<max>` range (legacy `v<plugin>-<tg>` exact tags also match)

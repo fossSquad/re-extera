@@ -1,6 +1,6 @@
 {
   "name": "re-extera-inugram-loader",
-  "version": "2.9.2",
+  "version": "2.9.3",
   "description": "Inugram TypeScript loader for re:extera plugin",
   "type": "module",
   "scripts": {
