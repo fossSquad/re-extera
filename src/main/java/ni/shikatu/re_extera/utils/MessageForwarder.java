@@ -441,12 +441,13 @@ public class MessageForwarder {
         }
         if (original2.media instanceof TLRPC.TL_messageMediaContact) {
             TLRPC.TL_messageMediaContact contact = (TLRPC.TL_messageMediaContact) original2.media;
-            TLRPC.TL_user tL_user = new TLRPC.TL_user();
-            ((TLRPC.User) tL_user).id = contact.user_id;
-            ((TLRPC.User) tL_user).first_name = contact.first_name;
-            ((TLRPC.User) tL_user).last_name = contact.last_name;
-            ((TLRPC.User) tL_user).phone = contact.phone_number;
-            accountInstance2.getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.of(tL_user, peer, replyToTopMsg, replyToTopMsg, (TLRPC.ReplyMarkup) null, (HashMap) null, notify, scheduleDate, 0));
+            Object tL_user = TlCompat.create("TLGen_User_user");
+            TlCompat.set(tL_user, "id", Long.valueOf(contact.user_id));
+            TlCompat.set(tL_user, "first_name", contact.first_name);
+            TlCompat.set(tL_user, "last_name", contact.last_name);
+            TlCompat.set(tL_user, "phone", contact.phone_number);
+            SendMessagesHelper.SendMessageParams userParams = (SendMessagesHelper.SendMessageParams) TlCompat.callStatic(SendMessagesHelper.SendMessageParams.class, "of", tL_user, Long.valueOf(peer), replyToTopMsg, replyToTopMsg, null, null, Boolean.valueOf(notify), Integer.valueOf(scheduleDate), Integer.valueOf(0));
+            if (userParams != null) accountInstance2.getSendMessagesHelper().sendMessage(userParams);
             return;
         }
         if (original2.media instanceof TLRPC.TL_messageMediaPoll) {
@@ -464,25 +465,31 @@ public class MessageForwarder {
             if (emoji == null || emoji.isEmpty()) {
                 emoji = "🎲";
             }
-            accountInstance2.getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.of(emoji, peer, replyToTopMsg, replyToTopMsg, (TLRPC.WebPage) null, false, (ArrayList) null, (TLRPC.ReplyMarkup) null, (HashMap) null, notify, scheduleDate, 0, (MessageObject.SendAnimationData) null, false));
+            SendMessagesHelper.SendMessageParams diceParams = (SendMessagesHelper.SendMessageParams) TlCompat.callStatic(SendMessagesHelper.SendMessageParams.class, "of", emoji, Long.valueOf(peer), replyToTopMsg, replyToTopMsg, null, Boolean.FALSE, null, null, null, Boolean.valueOf(notify), Integer.valueOf(scheduleDate), Integer.valueOf(0), null, Boolean.FALSE);
+            if (diceParams != null) accountInstance2.getSendMessagesHelper().sendMessage(diceParams);
             return;
         }
         if (original2.media instanceof TLRPC.TL_messageMediaWebPage) {
-            TLRPC.WebPage webPage = original2.media.webpage;
+            Object webPage = TlCompat.field(original2.media, "webpage");
             String message2 = original2.message;
             if ((message2 == null || message2.isEmpty()) && webPage != null) {
-                message = webPage.url;
+                message = TlCompat.s(webPage, "url");
             } else {
                 message = message2;
             }
             if (message != null && !message.isEmpty()) {
-                accountInstance2.getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.of(message, peer, replyToTopMsg, replyToTopMsg, webPage, true, original2.entities, (TLRPC.ReplyMarkup) null, (HashMap) null, notify, scheduleDate, 0, (MessageObject.SendAnimationData) null, false));
+                SendMessagesHelper.SendMessageParams wpParams = (SendMessagesHelper.SendMessageParams) TlCompat.callStatic(SendMessagesHelper.SendMessageParams.class, "of", message, Long.valueOf(peer), replyToTopMsg, replyToTopMsg, webPage, Boolean.TRUE, original2.entities, null, null, Boolean.valueOf(notify), Integer.valueOf(scheduleDate), Integer.valueOf(0), null, Boolean.FALSE);
+                if (wpParams != null) accountInstance2.getSendMessagesHelper().sendMessage(wpParams);
             }
             return;
         }
-        if ((original2.media instanceof TLRPC.TL_messageMediaGame) && original2.media.game != null) {
-            accountInstance2.getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.of(original2.media.game, peer, replyToTopMsg, replyToTopMsg, (TLRPC.ReplyMarkup) null, (HashMap) null, notify, scheduleDate, 0));
-            return;
+        if (original2.media instanceof TLRPC.TL_messageMediaGame) {
+            Object game = TlCompat.field(original2.media, "game");
+            if (game != null) {
+                SendMessagesHelper.SendMessageParams gameParams = (SendMessagesHelper.SendMessageParams) TlCompat.callStatic(SendMessagesHelper.SendMessageParams.class, "of", game, Long.valueOf(peer), replyToTopMsg, replyToTopMsg, null, null, Boolean.valueOf(notify), Integer.valueOf(scheduleDate), Integer.valueOf(0));
+                if (gameParams != null) accountInstance2.getSendMessagesHelper().sendMessage(gameParams);
+                return;
+            }
         }
         if (original2.media instanceof TLRPC.TL_messageMediaInvoice) {
             accountInstance2.getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.of(original2.media, peer, replyToTopMsg, replyToTopMsg, (TLRPC.ReplyMarkup) null, (HashMap) null, notify, scheduleDate, 0));
@@ -490,7 +497,8 @@ public class MessageForwarder {
         }
         if (!(original2.media instanceof TLRPC.TL_messageMediaDocument)) {
             if (original2.message != null && !original2.message.isEmpty()) {
-                accountInstance.getSendMessagesHelper().sendMessage(SendMessagesHelper.SendMessageParams.of(original2.message, peer, replyToTopMsg, replyToTopMsg, (TLRPC.WebPage) null, true, original2.entities, (TLRPC.ReplyMarkup) null, (HashMap) null, notify, scheduleDate, 0, (MessageObject.SendAnimationData) null, false));
+                SendMessagesHelper.SendMessageParams textParams = (SendMessagesHelper.SendMessageParams) TlCompat.callStatic(SendMessagesHelper.SendMessageParams.class, "of", original2.message, Long.valueOf(peer), replyToTopMsg, replyToTopMsg, null, Boolean.TRUE, original2.entities, null, null, Boolean.valueOf(notify), Integer.valueOf(scheduleDate), Integer.valueOf(0), null, Boolean.FALSE);
+                if (textParams != null) accountInstance.getSendMessagesHelper().sendMessage(textParams);
                 return;
             }
             return;

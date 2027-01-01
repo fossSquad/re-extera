@@ -112,7 +112,7 @@ public final class MessageUtils {
                 if (chatActivity.getCurrentAccount() != currentAccount) {
                     return null;
                 }
-                if (chatActivity.getDialogId() == did || (did == 0 && chatActivity.getCurrentUser() != null)) {
+                if (chatActivity.getDialogId() == did || (did == 0 && TlCompat.call(chatActivity, "getCurrentUser") != null)) {
                     ArrayList<MessageObject> chatMessages = chatActivity.messages;
                     if (chatMessages != null) {
                         int size = chatMessages.size();

@@ -28,7 +28,7 @@ import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
-import org.telegram.tgnet.tl.TL_account;
+import ni.shikatu.re_extera.utils.TlCompat;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.BulletinFactory;
@@ -415,9 +415,9 @@ public final class GhostMenuHelper {
         boolean hideOnline = Settings.getHideOnlineWithGhost();
         boolean offline = hideOnline || ApplicationLoader.mainInterfacePaused;
         setIgnoreSetOnline(account, false);
-        TL_account.updateStatus req = new TL_account.updateStatus();
-        req.offline = offline;
-        ConnectionsManager.getInstance(account).sendRequest(req, (response, error) -> {});
+        Object req = TlCompat.create("TLMethod_account_updateStatus");
+        TlCompat.set(req, "offline", Boolean.valueOf(offline));
+        TlCompat.sendRequest(ConnectionsManager.getInstance(account), req, (org.telegram.tgnet.RequestDelegate) (response, error) -> {});
 
         CompatQueues.postStage(() -> {
             try {

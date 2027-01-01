@@ -64,8 +64,8 @@ public final class InternalUtils {
                     ProcessDeletedMessages.onRequestToDelete.offer(msgId);
                 }
                 Main.log("deleteMessages: queued %d ids for did=%d", copy.size(), did);
-                AndroidUtilities.runOnUIThread(new Runnable() { 
-                    @Override // java.lang.Runnable
+                AndroidUtilities.runOnUIThread(new Runnable() {
+                    @Override
                     public final void run() {
                         InternalUtils.lambda$deleteMessages$1(currentAccount, did, copy, storage, rChannelId, messagesIds);
                     }
@@ -75,7 +75,7 @@ public final class InternalUtils {
         }
     }
 
-    static /* synthetic */ void lambda$deleteMessages$1(int currentAccount, long did, ArrayList copy, MessagesStorage storage, long rChannelId, List messagesIds) {
+    static void lambda$deleteMessages$1(int currentAccount, long did, ArrayList copy, MessagesStorage storage, long rChannelId, List messagesIds) {
         org.telegram.ui.ActionBar.BaseFragment lastFragment = LaunchActivity.getLastFragment();
         if (lastFragment instanceof ChatActivity) {
             final ChatActivity chat = (ChatActivity) lastFragment;
@@ -84,15 +84,15 @@ public final class InternalUtils {
                 while (it.hasNext()) {
                     final int mid = ((Integer) it.next()).intValue();
                     Main.log("Removing in %d mid: %d", Long.valueOf(did), Integer.valueOf(mid));
-                    Optional optionalFindFirst = chat.messages.stream().filter(new Predicate() { 
-                        @Override // java.util.function.Predicate
+                    Optional optionalFindFirst = chat.messages.stream().filter(new Predicate() {
+                        @Override
                         public final boolean test(Object obj) {
                             return InternalUtils.lambda$deleteMessages$0(mid, (MessageObject) obj);
                         }
                     }).findFirst();
                     chat.getClass();
-                    optionalFindFirst.ifPresent(new Consumer() { 
-                        @Override // java.util.function.Consumer
+                    optionalFindFirst.ifPresent(new Consumer() {
+                        @Override
                         public final void accept(Object obj) {
                             chat.removeMessageWithThanos((MessageObject) obj);
                         }
@@ -104,7 +104,7 @@ public final class InternalUtils {
         NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.messagesDeleted, new Object[]{messagesIds, Long.valueOf(rChannelId), false, false, false, 0});
     }
 
-    static /* synthetic */ boolean lambda$deleteMessages$0(int mid, MessageObject m) {
+    static boolean lambda$deleteMessages$0(int mid, MessageObject m) {
         return m.getId() == mid;
     }
 
@@ -136,10 +136,14 @@ public final class InternalUtils {
         }
         int currentAccount = mo.currentAccount;
         if (!DialogObject.isEncryptedDialog(mo.getDialogId()) && mo.isSecretMedia()) {
-            TLRPC.TL_messages_readMessageContents req = new TLRPC.TL_messages_readMessageContents();
-            req.id.add(Integer.valueOf(mo.getId()));
-            Main.addIgnoredRequest(req);
-            ConnectionsManager.getInstance(currentAccount).sendRequest(req, (RequestDelegate) null);
+            Object req = TlCompat.create("TLMethod_messages_readMessageContents");
+            List idList = (List) TlCompat.field(req, "id");
+            if (idList != null) {
+                idList.add(Integer.valueOf(mo.getId()));
+            }
+            Main.addIgnoredRequest((TLObject) req);
+            Object cm = ConnectionsManager.getInstance(currentAccount);
+            TlCompat.sendRequest(cm, req, (RequestDelegate) null);
             mo.setContentIsRead();
             if (mo.messageOwner.ttl > 0 && mo.messageOwner.ttl != Integer.MAX_VALUE) {
                 mo.messageOwner.destroyTime = mo.messageOwner.ttl + ConnectionsManager.getInstance(currentAccount).getCurrentTime();
@@ -158,19 +162,24 @@ public final class InternalUtils {
         }
     }
 
-    public static void sendReadMessage(int currentAccount, TLRPC.InputPeer peer, int maxId, final boolean vibrate) {
-        org.telegram.tgnet.TLObject r;
+    public static void sendReadMessage(int currentAccount, Object peer, int maxId, final boolean vibrate) {
+        if (peer == null) {
+            return;
+        }
+        Object r;
         final long did;
-        if (peer.channel_id != 0) {
-            did = -peer.channel_id;
-            r = new TLRPC.TL_channels_readHistory();
-            ((TLRPC.TL_channels_readHistory) r).channel = MessagesController.getInputChannel(peer);
-            ((TLRPC.TL_channels_readHistory) r).max_id = maxId;
+        long channelId = TlCompat.l(peer, "channel_id");
+        if (channelId != 0) {
+            did = -channelId;
+            r = TlCompat.create("TLMethod_channels_readHistory");
+            TlCompat.set(r, "channel", TlCompat.callStatic(MessagesController.class, "getInputChannel", peer));
+            TlCompat.set(r, "max_id", Integer.valueOf(maxId));
         } else {
-            did = peer.chat_id != 0 ? -peer.chat_id : peer.user_id;
-            r = new TLRPC.TL_messages_readHistory();
-            ((TLRPC.TL_messages_readHistory) r).peer = peer;
-            ((TLRPC.TL_messages_readHistory) r).max_id = maxId;
+            long chatId = TlCompat.l(peer, "chat_id");
+            did = chatId != 0 ? -chatId : TlCompat.l(peer, "user_id");
+            r = TlCompat.create("TLMethod_messages_readHistory");
+            TlCompat.set(r, "peer", peer);
+            TlCompat.set(r, "max_id", Integer.valueOf(maxId));
         }
         if (maxId > 0 && did != 0) {
             MessagesController mc = MessagesController.getInstance(currentAccount);
@@ -181,22 +190,16 @@ public final class InternalUtils {
             ServerReadTracker.update(currentAccount, did, maxId);
             MessageUtils.forceUpdateAllVisibleViews(currentAccount, did);
         }
-        Main.addIgnoredRequest(r);
-        ConnectionsManager.getInstance(currentAccount).sendRequest(r, new RequestDelegate() { 
-            public final void run(TLObject tLObject, TLRPC.TL_error tL_error) {
-                InternalUtils.lambda$sendReadMessage$2(vibrate, tLObject, tL_error);
+        Main.addIgnoredRequest((TLObject) r);
+        Object cm = ConnectionsManager.getInstance(currentAccount);
+        TlCompat.sendRequest(cm, r, (RequestDelegate) (tLObject, tL_error) -> {
+            if (vibrate) {
+                createShortVibration();
             }
         });
     }
 
-    static /* synthetic */ void lambda$sendReadMessage$2(boolean vibrate, TLObject resp, TLRPC.TL_error error) {
-        if (vibrate) {
-            createShortVibration();
-        }
-    }
-
     public static void sendReadMessage(MessageObject messageObject, final boolean vibrate) {
-        org.telegram.tgnet.TLObject r;
         if (messageObject == null) {
             return;
         }
@@ -206,14 +209,16 @@ public final class InternalUtils {
         MessagesController controller = MessagesController.getInstance(currentAccount);
         messageObject.setIsRead();
         messageObject.setContentIsRead();
+        Object peer = TlCompat.call(controller, "getInputPeer", Long.valueOf(messageObject.getDialogId()));
+        Object r;
         if (messageObject.isFromChannel()) {
-            r = new TLRPC.TL_channels_readHistory();
-            ((TLRPC.TL_channels_readHistory) r).channel = MessagesController.getInputChannel(controller.getInputPeer(messageObject.getDialogId()));
-            ((TLRPC.TL_channels_readHistory) r).max_id = messageObject.getId();
+            r = TlCompat.create("TLMethod_channels_readHistory");
+            TlCompat.set(r, "channel", TlCompat.callStatic(MessagesController.class, "getInputChannel", peer));
+            TlCompat.set(r, "max_id", Integer.valueOf(messageObject.getId()));
         } else {
-            r = new TLRPC.TL_messages_readHistory();
-            ((TLRPC.TL_messages_readHistory) r).peer = controller.getInputPeer(messageObject.getDialogId());
-            ((TLRPC.TL_messages_readHistory) r).max_id = messageObject.getId();
+            r = TlCompat.create("TLMethod_messages_readHistory");
+            TlCompat.set(r, "peer", peer);
+            TlCompat.set(r, "max_id", Integer.valueOf(messageObject.getId()));
         }
         if (mid > 0 && did != 0 && controller != null) {
             Integer currentMax = controller.dialogs_read_inbox_max.get(did);
@@ -221,10 +226,11 @@ public final class InternalUtils {
             ServerReadTracker.update(currentAccount, did, mid);
             MessageUtils.forceUpdateAllVisibleViews(currentAccount, did);
         }
-        Main.addIgnoredRequest(r);
-        ConnectionsManager.getInstance(currentAccount).sendRequest(r, new RequestDelegate() { 
-            public final void run(TLObject tLObject, TLRPC.TL_error tL_error) {
-                InternalUtils.lambda$sendReadMessage$3(vibrate, tLObject, tL_error);
+        Main.addIgnoredRequest((TLObject) r);
+        Object cm = ConnectionsManager.getInstance(currentAccount);
+        TlCompat.sendRequest(cm, r, (RequestDelegate) (tLObject, tL_error) -> {
+            if (vibrate) {
+                createShortVibration();
             }
         });
         if (messageObject.isSecret() || messageObject.isSecretMedia() || messageObject.isRoundOnce() || messageObject.isVoiceOnce()) {
@@ -232,12 +238,6 @@ public final class InternalUtils {
             if (vibrate) {
                 createShortVibration();
             }
-        }
-    }
-
-    static /* synthetic */ void lambda$sendReadMessage$3(boolean vibrate, TLObject resp, TLRPC.TL_error error) {
-        if (vibrate) {
-            createShortVibration();
         }
     }
 }

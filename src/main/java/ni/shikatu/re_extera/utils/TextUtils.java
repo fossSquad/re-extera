@@ -15,12 +15,12 @@ public final class TextUtils {
         return quote;
     }
 
-    public static TLRPC.TL_inputMessageEntityMentionName createNewMentionQuote(TLRPC.User user, int length) {
+    public static TLRPC.TL_inputMessageEntityMentionName createNewMentionQuote(Object user, int length) {
         TLRPC.TL_inputMessageEntityMentionName mention = new TLRPC.TL_inputMessageEntityMentionName();
-        TLRPC.TL_inputUser tL_inputUser = new TLRPC.TL_inputUser();
-        ((TLRPC.InputUser) tL_inputUser).user_id = user.id;
-        ((TLRPC.InputUser) tL_inputUser).access_hash = user.access_hash;
-        mention.user_id = tL_inputUser;
+        Object inputUser = TlCompat.create("TLGen_InputUser_inputUser");
+        TlCompat.set(inputUser, "user_id", Long.valueOf(TlCompat.l(user, "id")));
+        TlCompat.set(inputUser, "access_hash", Long.valueOf(TlCompat.l(user, "access_hash")));
+        TlCompat.set(mention, "user_id", inputUser);
         mention.offset = 0;
         mention.length = length;
         return mention;
