@@ -52,20 +52,6 @@ jobs:
           TMessagesProj_Modules/jlatexmath \
           TMessagesProj_Modules/media
 
-    - name: Get exteraGram NDK version
-      id: extera_ndk
-      run: |
-        NDK_VER=$(grep -m1 'ndkVersion' libs/exteraGram/TMessagesProj/build.gradle | grep -oE '[0-9]+\.[0-9]+\.[0-9]+')
-        echo "version=$NDK_VER" >> $GITHUB_OUTPUT
-
-    # Caching avoids re-downloading the Android NDK (~1.5 GB) during AGP configuration.
-    - name: Cache Android NDK
-      if: steps.extera_ndk.outputs.version != ''
-      uses: actions/cache@v6
-      with:
-        path: /usr/local/lib/android/sdk/ndk/${{ steps.extera_ndk.outputs.version }}
-        key: ndk-${{ steps.extera_ndk.outputs.version }}
-
     - name: Set up JDK 21
       uses: actions/setup-java@v6
       with:
