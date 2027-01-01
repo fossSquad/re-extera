@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import ni.shikatu.re_extera.Main;
 import ni.shikatu.re_extera.settings.Settings;
 import ni.shikatu.re_extera.utils.AccountUtils;
+import ni.shikatu.re_extera.utils.TlCompat;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessagesController;
@@ -21,8 +22,8 @@ import org.telegram.tgnet.TLRPC;
 public class isPremium extends XC_MethodHook {
 
     private static final Set<Long> fakePremiumUsers = Collections.newSetFromMap(new ConcurrentHashMap<Long, Boolean>());
-    private static final ThreadLocal<ArrayList<TLRPC.User>> strippedUsers = new ThreadLocal<>();
-    private static final ThreadLocal<TLRPC.User> strippedUser = new ThreadLocal<>();
+    private static final ThreadLocal<ArrayList<Object>> strippedUsers = new ThreadLocal<>();
+    private static final ThreadLocal<Object> strippedUser = new ThreadLocal<>();
 
     @Override
     public void beforeHookedMethod(XC_MethodHook.MethodHookParam param) {
@@ -34,7 +35,7 @@ public class isPremium extends XC_MethodHook {
             return;
         }
         try {
-            patchUser(account, UserConfig.getInstance(account).getCurrentUser());
+            patchUser(account, TlCompat.currentUser(account));
         } catch (Throwable ignored) {
         }
         param.setResult(true);
@@ -83,10 +84,11 @@ public class isPremium extends XC_MethodHook {
         }
     }
 
-    private static void rememberFieldsIfPresent(int account, TLRPC.User user) {
+    private static void rememberFieldsIfPresent(int account, Object user) {
         try {
-            if (user.color instanceof TLRPC.TL_peerColor) {
-                String enc = encodeField((TLRPC.TL_peerColor) user.color);
+            Object color = TlCompat.field(user, "color");
+            if (color instanceof TLRPC.TL_peerColor) {
+                String enc = encodeField((TLRPC.TL_peerColor) color);
                 if (enc != null) {
                     Settings.setCachedPremiumField(account, "color", enc);
                 }
@@ -94,8 +96,9 @@ public class isPremium extends XC_MethodHook {
         } catch (Throwable ignored) {
         }
         try {
-            if (user.profile_color instanceof TLRPC.TL_peerColor) {
-                String enc = encodeField((TLRPC.TL_peerColor) user.profile_color);
+            Object color = TlCompat.field(user, "profile_color");
+            if (color instanceof TLRPC.TL_peerColor) {
+                String enc = encodeField((TLRPC.TL_peerColor) color);
                 if (enc != null) {
                     Settings.setCachedPremiumField(account, "profile_color", enc);
                 }
@@ -104,15 +107,16 @@ public class isPremium extends XC_MethodHook {
         }
     }
 
-    private static void recordRealPremium(int account, TLRPC.User user) {
-        if (user == null || user.min) {
+    private static void recordRealPremium(int account, Object user) {
+        if (user == null || TlCompat.b(user, "min")) {
             return;
         }
         try {
-            if (user.id != UserConfig.getInstance(account).getClientUserId()) {
+            long id = TlCompat.l(user, "id");
+            if (id != UserConfig.getInstance(account).getClientUserId()) {
                 return;
             }
-            int value = user.premium ? 1 : 0;
+            int value = TlCompat.b(user, "premium") ? 1 : 0;
             if (Settings.getRealPremium(account) != value) {
                 Settings.setRealPremium(account, value == 1);
             }
@@ -130,8 +134,8 @@ public class isPremium extends XC_MethodHook {
         try {
             UserConfig cfg = UserConfig.getInstance(account);
             if (cfg != null) {
-                TLRPC.User user = cfg.getCurrentUser();
-                if (user != null && user.premium && !fakePremiumUsers.contains(user.id)) {
+                Object user = TlCompat.call(cfg, "getCurrentUser");
+                if (user != null && TlCompat.b(user, "premium") && !fakePremiumUsers.contains(TlCompat.l(user, "id"))) {
                     Settings.setRealPremium(account, true);
                     return true;
                 }
@@ -145,10 +149,11 @@ public class isPremium extends XC_MethodHook {
         return Settings.getLocalPremium() && !isRealPremium(account);
     }
 
-    public static void cacheEmojiStatus(int account, TLRPC.EmojiStatus requestedStatus) {
-        if (!isEnabledForAccount(account) || requestedStatus == null) {
+    public static void cacheEmojiStatus(int account, Object requestedStatusObj) {
+        if (!isEnabledForAccount(account) || requestedStatusObj == null || !(requestedStatusObj instanceof TLRPC.EmojiStatus)) {
             return;
         }
+        TLRPC.EmojiStatus requestedStatus = (TLRPC.EmojiStatus) requestedStatusObj;
         if (requestedStatus instanceof TLRPC.TL_emojiStatusEmpty) {
             Settings.setLocalPremiumEmojiStatus(account, 0L, 0);
             return;
@@ -157,10 +162,11 @@ public class isPremium extends XC_MethodHook {
         int until = requestedStatus.until;
         if (documentId <= 0L) {
             try {
-                TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
-                if (user != null) {
-                    documentId = getEmojiStatusDocumentId(user.emoji_status);
-                    until = user.emoji_status != null ? user.emoji_status.until : 0;
+                Object user = TlCompat.currentUser(account);
+                Object emojiStatus = user != null ? TlCompat.field(user, "emoji_status") : null;
+                if (emojiStatus instanceof TLRPC.EmojiStatus) {
+                    documentId = getEmojiStatusDocumentId((TLRPC.EmojiStatus) emojiStatus);
+                    until = ((TLRPC.EmojiStatus) emojiStatus).until;
                 }
             } catch (Throwable ignored) {
             }
@@ -180,13 +186,13 @@ public class isPremium extends XC_MethodHook {
         return 0L;
     }
 
-    private static void applyCachedEmojiStatus(int account, TLRPC.User user) {
+    private static void applyCachedEmojiStatus(int account, Object user) {
         long documentId = Settings.getLocalPremiumEmojiStatusId(account);
         if (documentId == Long.MIN_VALUE) {
             return;
         }
         if (documentId == 0L) {
-            user.emoji_status = new TLRPC.TL_emojiStatusEmpty();
+            TlCompat.set(user, "emoji_status", new TLRPC.TL_emojiStatusEmpty());
             return;
         }
         TLRPC.TL_emojiStatus status = new TLRPC.TL_emojiStatus();
@@ -196,10 +202,10 @@ public class isPremium extends XC_MethodHook {
             status.flags |= 1;
             status.until = until;
         }
-        user.emoji_status = status;
+        TlCompat.set(user, "emoji_status", status);
     }
 
-    public static void patchUser(int account, TLRPC.User user) {
+    public static void patchUser(int account, Object user) {
         if (user == null || !Settings.getLocalPremium()) {
             return;
         }
@@ -212,26 +218,27 @@ public class isPremium extends XC_MethodHook {
         } catch (Throwable e) {
             return;
         }
-        if (user.id != myId) {
+        long userId = TlCompat.l(user, "id");
+        if (userId != myId) {
             return;
         }
 
-        if (!user.premium) {
+        if (!TlCompat.b(user, "premium")) {
             rememberFieldsIfPresent(account, user);
-            user.premium = true;
-            fakePremiumUsers.add(user.id);
+            TlCompat.set(user, "premium", Boolean.TRUE);
+            fakePremiumUsers.add(userId);
         }
 
-        if (user.color == null) {
+        if (TlCompat.field(user, "color") == null) {
             TLRPC.TL_peerColor cached = decodeColorField(Settings.getCachedPremiumField(account, "color"));
             if (cached != null) {
-                user.color = cached;
+                TlCompat.set(user, "color", cached);
             }
         }
-        if (user.profile_color == null) {
+        if (TlCompat.field(user, "profile_color") == null) {
             TLRPC.TL_peerColor cached = decodeColorField(Settings.getCachedPremiumField(account, "profile_color"));
             if (cached != null) {
-                user.profile_color = cached;
+                TlCompat.set(user, "profile_color", cached);
             }
         }
         applyCachedEmojiStatus(account, user);
@@ -239,13 +246,17 @@ public class isPremium extends XC_MethodHook {
 
     public static void refresh(int account) {
         try {
-            TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
-            boolean wasPremium = user != null && user.premium;
-            long oldEmojiStatusId = getEmojiStatusDocumentId(user != null ? user.emoji_status : null);
-            int oldEmojiStatusUntil = user != null && user.emoji_status != null ? user.emoji_status.until : 0;
+            Object user = TlCompat.currentUser(account);
+            boolean wasPremium = user != null && TlCompat.b(user, "premium");
+            Object oldStatus = user != null ? TlCompat.field(user, "emoji_status") : null;
+            long oldEmojiStatusId = oldStatus instanceof TLRPC.EmojiStatus ? getEmojiStatusDocumentId((TLRPC.EmojiStatus) oldStatus) : 0L;
+            int oldEmojiStatusUntil = oldStatus instanceof TLRPC.EmojiStatus ? ((TLRPC.EmojiStatus) oldStatus).until : 0;
             patchUser(account, user);
-            if (user != null && user.premium && fakePremiumUsers.contains(user.id) &&
-                    (!wasPremium || oldEmojiStatusId != getEmojiStatusDocumentId(user.emoji_status) || oldEmojiStatusUntil != (user.emoji_status != null ? user.emoji_status.until : 0))) {
+            Object newStatus = user != null ? TlCompat.field(user, "emoji_status") : null;
+            long newEmojiStatusId = newStatus instanceof TLRPC.EmojiStatus ? getEmojiStatusDocumentId((TLRPC.EmojiStatus) newStatus) : 0L;
+            int newEmojiStatusUntil = newStatus instanceof TLRPC.EmojiStatus ? ((TLRPC.EmojiStatus) newStatus).until : 0;
+            if (user != null && TlCompat.b(user, "premium") && fakePremiumUsers.contains(TlCompat.l(user, "id")) &&
+                    (!wasPremium || oldEmojiStatusId != newEmojiStatusId || oldEmojiStatusUntil != newEmojiStatusUntil)) {
                 notifyPremiumState(account, user);
             }
         } catch (Throwable e) {
@@ -253,7 +264,7 @@ public class isPremium extends XC_MethodHook {
         }
     }
 
-    private static void notifyPremiumState(final int account, final TLRPC.User user) {
+    private static void notifyPremiumState(final int account, final Object user) {
         AndroidUtilities.runOnUIThread(new Runnable() {
             @Override
             public void run() {
@@ -269,9 +280,10 @@ public class isPremium extends XC_MethodHook {
     public static void restore(int account) {
         try {
             UserConfig cfg = UserConfig.getInstance(account);
-            TLRPC.User user = cfg.getCurrentUser();
-            if (user != null && fakePremiumUsers.remove(user.id)) {
-                user.premium = false;
+            Object user = TlCompat.call(cfg, "getCurrentUser");
+            long userId = TlCompat.l(user, "id");
+            if (user != null && fakePremiumUsers.remove(userId)) {
+                TlCompat.set(user, "premium", Boolean.FALSE);
                 cfg.saveConfig(false);
             }
         } catch (Throwable e) {
@@ -306,7 +318,7 @@ public class isPremium extends XC_MethodHook {
                 return;
             }
             try {
-                TLRPC.User user = (TLRPC.User) param.args[0];
+                Object user = param.args[0];
                 int account = AccountUtils.getCurrentAccount(param.thisObject);
                 patchUser(account, user);
             } catch (Throwable e) {
@@ -319,7 +331,7 @@ public class isPremium extends XC_MethodHook {
         @Override
         public void beforeHookedMethod(MethodHookParam param) {
             try {
-                TLRPC.User user = (TLRPC.User) param.args[0];
+                Object user = param.args[0];
                 int account = AccountUtils.getCurrentAccount(param.thisObject);
                 if (param.args.length > 1 && Boolean.FALSE.equals(param.args[1])) {
                     recordRealPremium(account, user);
@@ -336,13 +348,13 @@ public class isPremium extends XC_MethodHook {
         @SuppressWarnings("unchecked")
         public void beforeHookedMethod(MethodHookParam param) {
             try {
-                ArrayList<TLRPC.User> users = (ArrayList<TLRPC.User>) param.args[0];
+                List<Object> users = (List<Object>) param.args[0];
                 if (users == null || users.isEmpty()) {
                     return;
                 }
                 int account = AccountUtils.getCurrentAccount(param.thisObject);
                 boolean fromServer = param.args.length > 1 && Boolean.FALSE.equals(param.args[1]);
-                for (TLRPC.User user : users) {
+                for (Object user : users) {
                     if (fromServer) {
                         recordRealPremium(account, user);
                     }
@@ -359,14 +371,14 @@ public class isPremium extends XC_MethodHook {
         @SuppressWarnings("unchecked")
         public void beforeHookedMethod(MethodHookParam param) {
             try {
-                List<TLRPC.User> users = (List<TLRPC.User>) param.args[0];
+                List<Object> users = (List<Object>) param.args[0];
                 if (users == null || users.isEmpty()) {
                     return;
                 }
-                ArrayList<TLRPC.User> stripped = null;
-                for (TLRPC.User user : users) {
-                    if (user != null && user.premium && fakePremiumUsers.contains(user.id)) {
-                        user.premium = false;
+                ArrayList<Object> stripped = null;
+                for (Object user : users) {
+                    if (user != null && TlCompat.b(user, "premium") && fakePremiumUsers.contains(TlCompat.l(user, "id"))) {
+                        TlCompat.set(user, "premium", Boolean.FALSE);
                         if (stripped == null) {
                             stripped = new ArrayList<>();
                         }
@@ -382,16 +394,15 @@ public class isPremium extends XC_MethodHook {
         }
 
         @Override
-        @SuppressWarnings("unchecked")
         public void afterHookedMethod(MethodHookParam param) {
             try {
-                ArrayList<TLRPC.User> stripped = strippedUsers.get();
+                ArrayList<Object> stripped = strippedUsers.get();
                 if (stripped == null) {
                     return;
                 }
                 strippedUsers.remove();
-                for (TLRPC.User user : stripped) {
-                    user.premium = true;
+                for (Object user : stripped) {
+                    TlCompat.set(user, "premium", Boolean.TRUE);
                 }
             } catch (Throwable e) {
                 Main.log("LocalPremium.PutUsersInternalHook restore: %s", e.getMessage());
@@ -404,9 +415,9 @@ public class isPremium extends XC_MethodHook {
         public void beforeHookedMethod(MethodHookParam param) {
             try {
                 UserConfig cfg = (UserConfig) param.thisObject;
-                TLRPC.User user = cfg.getCurrentUser();
-                if (user != null && user.premium && fakePremiumUsers.contains(user.id)) {
-                    user.premium = false;
+                Object user = TlCompat.call(cfg, "getCurrentUser");
+                if (user != null && TlCompat.b(user, "premium") && fakePremiumUsers.contains(TlCompat.l(user, "id"))) {
+                    TlCompat.set(user, "premium", Boolean.FALSE);
                     strippedUser.set(user);
                 }
             } catch (Throwable e) {
@@ -416,10 +427,10 @@ public class isPremium extends XC_MethodHook {
 
         @Override
         public void afterHookedMethod(MethodHookParam param) {
-            TLRPC.User user = strippedUser.get();
+            Object user = strippedUser.get();
             if (user != null) {
                 strippedUser.remove();
-                user.premium = true;
+                TlCompat.set(user, "premium", Boolean.TRUE);
             }
         }
     }

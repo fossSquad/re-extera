@@ -8,7 +8,7 @@ import ni.shikatu.re_extera.Main;
 import ni.shikatu.re_extera.utils.ReflectionUtils;
 import ni.shikatu.re_extera.utils.ShadowbanCache;
 import org.telegram.messenger.MessagesController;
-import org.telegram.tgnet.TLRPC;
+import ni.shikatu.re_extera.utils.TlCompat;
 
 public class SortDialogsHook extends XC_MethodHook {
     private static final Field ALL_DIALOGS_FIELD;
@@ -29,12 +29,12 @@ public class SortDialogsHook extends XC_MethodHook {
             return;
         }
         try {
-            ArrayList<TLRPC.Dialog> allDialogs = (ArrayList) ReflectionUtils.get(ALL_DIALOGS_FIELD, param.thisObject);
+            ArrayList<Object> allDialogs = (ArrayList) ReflectionUtils.get(ALL_DIALOGS_FIELD, param.thisObject);
             if (allDialogs != null && !allDialogs.isEmpty()) {
                 allDialogs.removeIf(new Predicate() { 
                     @Override // java.util.function.Predicate
                     public final boolean test(Object obj) {
-                        return SortDialogsHook.lambda$afterHookedMethod$0((TLRPC.Dialog) obj);
+                        return SortDialogsHook.lambda$afterHookedMethod$0(obj);
                     }
                 });
             }
@@ -43,7 +43,7 @@ public class SortDialogsHook extends XC_MethodHook {
         }
     }
 
-    static /* synthetic */ boolean lambda$afterHookedMethod$0(TLRPC.Dialog dialog) {
-        return dialog.id > 0 && ShadowbanCache.shouldHideDialog(dialog.id);
+    static /* synthetic */ boolean lambda$afterHookedMethod$0(Object dialog) {
+        long id = TlCompat.l(dialog, "id"); return id > 0 && ShadowbanCache.shouldHideDialog(id);
     }
 }

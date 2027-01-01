@@ -3,7 +3,7 @@ package ni.shikatu.re_extera.hooks.messagescontroller;
 import androidx.collection.LongSparseArray;
 import de.robv.android.xposed.XC_MethodHook;
 import java.util.ArrayList;
-import java.util.Iterator;
+import java.util.List;
 import ni.shikatu.re_extera.Main;
 import ni.shikatu.re_extera.db.ReExteraDb;
 import ni.shikatu.re_extera.utils.AccountUtils;
@@ -11,8 +11,8 @@ import ni.shikatu.re_extera.utils.InternalUtils;
 import ni.shikatu.re_extera.utils.MessageUtils;
 import ni.shikatu.re_extera.utils.ServerReadTracker;
 import ni.shikatu.re_extera.utils.ShadowbanCache;
+import ni.shikatu.re_extera.utils.TlCompat;
 import ni.shikatu.re_extera.hooks.userconfig.isPremium;
-import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.tgnet.TLRPC;
@@ -24,45 +24,50 @@ public class ProcessUpdates extends XC_MethodHook {
 
     public void beforeHookedMethod(XC_MethodHook.MethodHookParam param) {
         try {
-            if (param.args == null || param.args.length == 0 || !(param.args[0] instanceof TLRPC.Updates)) {
+            if (param.args == null || param.args.length == 0 || param.args[0] == null) {
+                return;
+            }
+            if (!TlCompat.is(param.args[0], "TLGen_Updates")) {
                 return;
             }
             int currentAccount = AccountUtils.getCurrentAccount(param.thisObject);
-            TLRPC.Updates updates = (TLRPC.Updates) param.args[0];
+            Object updates = param.args[0];
             LongSparseArray<ArrayList<Integer>> channelDeleted = new LongSparseArray<>();
-            if (updates instanceof org.telegram.tgnet.TLRPC.TL_updateShortMessage) {
-                org.telegram.tgnet.TLRPC.TL_updateShortMessage shortMsg = (org.telegram.tgnet.TLRPC.TL_updateShortMessage) updates;
-                if (ni.shikatu.re_extera.settings.Settings.getSaveLastOnline() && shortMsg.user_id > 0 && shortMsg.date > 0) {
-                    ReExteraDb.get().saveLastOnlineAsync(shortMsg.user_id, shortMsg.date);
+            if (TlCompat.is(updates, "TLGen_Updates_updateShortMessage")) {
+                long userId = TlCompat.l(updates, "user_id");
+                int date = TlCompat.i(updates, "date");
+                if (ni.shikatu.re_extera.settings.Settings.getSaveLastOnline() && userId > 0 && date > 0) {
+                    ReExteraDb.get().saveLastOnlineAsync(userId, date);
                     triggerUIUpdate(currentAccount);
                 }
-            } else if (updates instanceof org.telegram.tgnet.TLRPC.TL_updateShortChatMessage) {
-                org.telegram.tgnet.TLRPC.TL_updateShortChatMessage shortChatMsg = (org.telegram.tgnet.TLRPC.TL_updateShortChatMessage) updates;
-                if (ni.shikatu.re_extera.settings.Settings.getSaveLastOnline() && shortChatMsg.from_id > 0 && shortChatMsg.date > 0) {
-                    ReExteraDb.get().saveLastOnlineAsync(shortChatMsg.from_id, shortChatMsg.date);
+            } else if (TlCompat.is(updates, "TLGen_Updates_updateShortChatMessage")) {
+                long fromId = TlCompat.l(updates, "from_id");
+                int date = TlCompat.i(updates, "date");
+                if (ni.shikatu.re_extera.settings.Settings.getSaveLastOnline() && fromId > 0 && date > 0) {
+                    ReExteraDb.get().saveLastOnlineAsync(fromId, date);
                     triggerUIUpdate(currentAccount);
                 }
-            } else if (updates.update != null) {
-                processSingleUpdate(updates.update, channelDeleted, currentAccount, null);
-            } else if (updates.updates != null) {
-                android.util.SparseArray<Long> midToDid = new android.util.SparseArray<>();
-                for (TLRPC.Update update : updates.updates) {
-                    if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateNewMessage) {
-                        org.telegram.tgnet.tl.TL_update.TL_updateNewMessage nm = (org.telegram.tgnet.tl.TL_update.TL_updateNewMessage) update;
-                        if (nm.message != null) {
-                            preserveOneTimeMessage(nm.message);
-                            midToDid.put(nm.message.id, MessageUtils.getDialogIdFromMessage(nm.message));
-                        }
-                    } else if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateNewChannelMessage) {
-                        org.telegram.tgnet.tl.TL_update.TL_updateNewChannelMessage ncm = (org.telegram.tgnet.tl.TL_update.TL_updateNewChannelMessage) update;
-                        if (ncm.message != null) {
-                            preserveOneTimeMessage(ncm.message);
-                            midToDid.put(ncm.message.id, MessageUtils.getDialogIdFromMessage(ncm.message));
+            } else {
+                Object single = TlCompat.field(updates, "update");
+                Object updatesList = TlCompat.field(updates, "updates");
+                if (single != null) {
+                    processSingleUpdate(single, channelDeleted, currentAccount, null);
+                } else if (updatesList instanceof List) {
+                    android.util.SparseArray<Long> midToDid = new android.util.SparseArray<>();
+                    List list = (List) updatesList;
+                    for (Object update : list) {
+                        if (TlCompat.is(update, "TLGen_Update_updateNewMessage", "TLGen_Update_updateNewChannelMessage")) {
+                            Object message = TlCompat.field(update, "message");
+                            if (message != null) {
+                                preserveOneTimeMessage(message);
+                                int mid = TlCompat.i(message, "id");
+                                midToDid.put(mid, Long.valueOf(MessageUtils.getDialogIdFromMessage((TLRPC.Message) message)));
+                            }
                         }
                     }
-                }
-                for (TLRPC.Update update : updates.updates) {
-                    processSingleUpdate(update, channelDeleted, currentAccount, midToDid);
+                    for (Object update : list) {
+                        processSingleUpdate(update, channelDeleted, currentAccount, midToDid);
+                    }
                 }
             }
             flushChannelDeleted(channelDeleted, currentAccount);
@@ -88,10 +93,8 @@ public class ProcessUpdates extends XC_MethodHook {
         if (!ni.shikatu.re_extera.settings.Settings.getSaveOneTimeMessages()) {
             return;
         }
-        if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateNewMessage) {
-            preserveOneTimeMessage(((org.telegram.tgnet.tl.TL_update.TL_updateNewMessage) update).message);
-        } else if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateNewChannelMessage) {
-            preserveOneTimeMessage(((org.telegram.tgnet.tl.TL_update.TL_updateNewChannelMessage) update).message);
+        if (TlCompat.is(update, "TLGen_Update_updateNewMessage", "TLGen_Update_updateNewChannelMessage")) {
+            preserveOneTimeMessage(TlCompat.field(update, "message"));
         } else if (update instanceof TLRPC.Message) {
             TLRPC.Message message = (TLRPC.Message) update;
             if (message.ttl > 0) {
@@ -128,72 +131,60 @@ public class ProcessUpdates extends XC_MethodHook {
         }
     }
 
-    private boolean processSingleUpdate(TLRPC.Update update, LongSparseArray<ArrayList<Integer>> channelDeleted, int currentAccount, android.util.SparseArray<Long> midToDid) {
-        if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateEditMessage) {
-            org.telegram.tgnet.tl.TL_update.TL_updateEditMessage edit = (org.telegram.tgnet.tl.TL_update.TL_updateEditMessage) update;
-            processEditedMessage(edit.message, currentAccount);
-        } else if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateEditChannelMessage) {
-            org.telegram.tgnet.tl.TL_update.TL_updateEditChannelMessage edit2 = (org.telegram.tgnet.tl.TL_update.TL_updateEditChannelMessage) update;
-            processEditedMessage(edit2.message, currentAccount);
-        } else if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateDeleteMessages) {
-            org.telegram.tgnet.tl.TL_update.TL_updateDeleteMessages del = (org.telegram.tgnet.tl.TL_update.TL_updateDeleteMessages) update;
-            processDeleteMessages(del, currentAccount, midToDid);
-        } else if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateDeleteChannelMessages) {
-            org.telegram.tgnet.tl.TL_update.TL_updateDeleteChannelMessages del2 = (org.telegram.tgnet.tl.TL_update.TL_updateDeleteChannelMessages) update;
-            processDeleteChannelMessages(del2, channelDeleted);
-        } else if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateNewMessage) {
-            org.telegram.tgnet.tl.TL_update.TL_updateNewMessage newMsg = (org.telegram.tgnet.tl.TL_update.TL_updateNewMessage) update;
-            if (shadowbanFilterHideDialog(newMsg.message)) {
-                TLRPC.TL_messageEmpty empty = new TLRPC.TL_messageEmpty();
-                if (newMsg.message != null) {
-                    empty.id = newMsg.message.id;
-                    empty.peer_id = newMsg.message.peer_id;
-                }
-                newMsg.message = empty;
+    private boolean processSingleUpdate(Object update, LongSparseArray<ArrayList<Integer>> channelDeleted, int currentAccount, android.util.SparseArray<Long> midToDid) {
+        if (TlCompat.is(update, "TLGen_Update_updateEditMessage", "TLGen_Update_updateEditChannelMessage")) {
+            Object msg = TlCompat.field(update, "message");
+            if (msg instanceof TLRPC.Message) {
+                processEditedMessage((TLRPC.Message) msg, currentAccount);
             }
-        } else if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateNewChannelMessage) {
-            org.telegram.tgnet.tl.TL_update.TL_updateNewChannelMessage newMsg2 = (org.telegram.tgnet.tl.TL_update.TL_updateNewChannelMessage) update;
-            if (shadowbanFilterHideInGroups(newMsg2.message)) {
-                TLRPC.TL_messageEmpty empty2 = new TLRPC.TL_messageEmpty();
-                if (newMsg2.message != null) {
-                    empty2.id = newMsg2.message.id;
-                    empty2.peer_id = newMsg2.message.peer_id;
-                }
-                newMsg2.message = empty2;
+        } else if (TlCompat.is(update, "TLGen_Update_updateDeleteMessages")) {
+            processDeleteMessages(update, currentAccount, midToDid);
+        } else if (TlCompat.is(update, "TLGen_Update_updateDeleteChannelMessages")) {
+            processDeleteChannelMessages(update, channelDeleted);
+        } else if (TlCompat.is(update, "TLGen_Update_updateNewMessage", "TLGen_Update_updateNewChannelMessage")) {
+            Object msg = TlCompat.field(update, "message");
+            boolean hide = TlCompat.is(update, "TLGen_Update_updateNewMessage")
+                    ? shadowbanFilterHideDialog(msg instanceof TLRPC.Message ? (TLRPC.Message) msg : null)
+                    : shadowbanFilterHideInGroups(msg instanceof TLRPC.Message ? (TLRPC.Message) msg : null);
+            if (hide && msg instanceof TLRPC.Message) {
+                TLRPC.Message message = (TLRPC.Message) msg;
+                TLRPC.TL_messageEmpty empty = new TLRPC.TL_messageEmpty();
+                empty.id = message.id;
+                TlCompat.set(empty, "peer_id", TlCompat.field(message, "peer_id"));
+                TlCompat.set(update, "message", empty);
             }
         }
 
-        if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateReadHistoryInbox) {
-            org.telegram.tgnet.tl.TL_update.TL_updateReadHistoryInbox inbox = (org.telegram.tgnet.tl.TL_update.TL_updateReadHistoryInbox) update;
-            long did = org.telegram.messenger.DialogObject.getPeerDialogId(inbox.peer);
-            ServerReadTracker.update(currentAccount, did, inbox.max_id);
-            MessageUtils.forceUpdateAllVisibleViews(currentAccount, did);
-        } else if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateReadChannelInbox) {
-            org.telegram.tgnet.tl.TL_update.TL_updateReadChannelInbox inbox2 = (org.telegram.tgnet.tl.TL_update.TL_updateReadChannelInbox) update;
-            long did = -inbox2.channel_id;
-            ServerReadTracker.update(currentAccount, did, inbox2.max_id);
-            MessageUtils.forceUpdateAllVisibleViews(currentAccount, did);
-        } else if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateReadHistoryOutbox) {
-            org.telegram.tgnet.tl.TL_update.TL_updateReadHistoryOutbox outbox = (org.telegram.tgnet.tl.TL_update.TL_updateReadHistoryOutbox) update;
-            long did = org.telegram.messenger.DialogObject.getPeerDialogId(outbox.peer);
-            if (ni.shikatu.re_extera.settings.Settings.getSaveReadDate()) {
-                ReExteraDb.get().saveReadEventAsync(did, outbox.max_id);
+        if (TlCompat.is(update, "TLGen_Update_updateReadHistoryInbox", "TLGen_Update_updateReadHistoryOutbox")) {
+            Object peer = TlCompat.field(update, "peer");
+            long did = TlCompat.peerDialogId(peer);
+            int maxId = TlCompat.i(update, "max_id");
+            if (TlCompat.is(update, "TLGen_Update_updateReadHistoryInbox")) {
+                ServerReadTracker.update(currentAccount, did, maxId);
+                MessageUtils.forceUpdateAllVisibleViews(currentAccount, did);
+            } else {
+                if (ni.shikatu.re_extera.settings.Settings.getSaveReadDate()) {
+                    ReExteraDb.get().saveReadEventAsync(did, maxId);
+                }
+                if (ni.shikatu.re_extera.settings.Settings.getSaveLastOnline() && did > 0) {
+                    int now = (int) (System.currentTimeMillis() / 1000L);
+                    ReExteraDb.get().saveLastOnlineAsync(did, now);
+                    triggerUIUpdate(currentAccount);
+                }
             }
-            if (ni.shikatu.re_extera.settings.Settings.getSaveLastOnline() && did > 0) {
-                int now = (int) (System.currentTimeMillis() / 1000L);
-                ReExteraDb.get().saveLastOnlineAsync(did, now);
-                triggerUIUpdate(currentAccount);
+        } else if (TlCompat.is(update, "TLGen_Update_updateReadChannelInbox", "TLGen_Update_updateReadChannelOutbox")) {
+            long did = -TlCompat.l(update, "channel_id");
+            int maxId = TlCompat.i(update, "max_id");
+            if (TlCompat.is(update, "TLGen_Update_updateReadChannelInbox")) {
+                ServerReadTracker.update(currentAccount, did, maxId);
+                MessageUtils.forceUpdateAllVisibleViews(currentAccount, did);
+            } else if (ni.shikatu.re_extera.settings.Settings.getSaveReadDate()) {
+                ReExteraDb.get().saveReadEventAsync(did, maxId);
             }
-        } else if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateReadChannelOutbox) {
-            org.telegram.tgnet.tl.TL_update.TL_updateReadChannelOutbox outbox2 = (org.telegram.tgnet.tl.TL_update.TL_updateReadChannelOutbox) update;
-            long did = -outbox2.channel_id;
-            if (ni.shikatu.re_extera.settings.Settings.getSaveReadDate()) {
-                ReExteraDb.get().saveReadEventAsync(did, outbox2.max_id);
-            }
-        } else if (update instanceof org.telegram.tgnet.tl.TL_update.TL_updateEncryptedMessagesRead) {
-            org.telegram.tgnet.tl.TL_update.TL_updateEncryptedMessagesRead readEncrypted = (org.telegram.tgnet.tl.TL_update.TL_updateEncryptedMessagesRead) update;
+        } else if (TlCompat.is(update, "TLGen_Update_updateEncryptedMessagesRead")) {
             if (ni.shikatu.re_extera.settings.Settings.getSaveLastOnline()) {
-                TLRPC.EncryptedChat chat = MessagesController.getInstance(currentAccount).getEncryptedChat(readEncrypted.chat_id);
+                int chatId = TlCompat.i(update, "chat_id");
+                TLRPC.EncryptedChat chat = MessagesController.getInstance(currentAccount).getEncryptedChat(chatId);
                 if (chat != null && chat.user_id > 0) {
                     int now = (int) (System.currentTimeMillis() / 1000L);
                     ReExteraDb.get().saveLastOnlineAsync(chat.user_id, now);
@@ -206,46 +197,46 @@ public class ProcessUpdates extends XC_MethodHook {
     }
 
     public static void recordLastOnlineFromUpdate(int currentAccount, Object update) {
-        if (!ni.shikatu.re_extera.settings.Settings.getSaveLastOnline() || !(update instanceof TLRPC.Update)) {
+        if (!ni.shikatu.re_extera.settings.Settings.getSaveLastOnline() || !TlCompat.is(update, "TLGen_Update")) {
             return;
         }
-        TLRPC.Update typedUpdate = (TLRPC.Update) update;
-        if (typedUpdate instanceof org.telegram.tgnet.tl.TL_update.TL_updateUserStatus) {
-            org.telegram.tgnet.tl.TL_update.TL_updateUserStatus statusUpdate = (org.telegram.tgnet.tl.TL_update.TL_updateUserStatus) typedUpdate;
-            if (statusUpdate.status instanceof TLRPC.TL_userStatusOffline) {
-                saveLastOnline(currentAccount, statusUpdate.user_id, ((TLRPC.TL_userStatusOffline) statusUpdate.status).expires);
-            } else if (statusUpdate.status instanceof TLRPC.TL_userStatusOnline) {
-                saveLastOnline(currentAccount, statusUpdate.user_id, (int) (System.currentTimeMillis() / 1000L));
+        if (TlCompat.is(update, "TLGen_Update_updateUserStatus")) {
+            Object status = TlCompat.field(update, "status");
+            long userId = TlCompat.l(update, "user_id");
+            if (TlCompat.is(status, "TLGen_UserStatus_userStatusOffline")) {
+                saveLastOnline(currentAccount, userId, TlCompat.i(status, "expires"));
+            } else if (TlCompat.is(status, "TLGen_UserStatus_userStatusOnline")) {
+                saveLastOnline(currentAccount, userId, (int) (System.currentTimeMillis() / 1000L));
             }
             return;
         }
 
         long onlineUserId = 0;
         int onlineDate = 0;
-        if (typedUpdate instanceof org.telegram.tgnet.tl.TL_update.TL_updateNewMessage) {
-            TLRPC.Message message = ((org.telegram.tgnet.tl.TL_update.TL_updateNewMessage) typedUpdate).message;
-            if (isIncomingMessage(message)) {
-                onlineUserId = getFromId(message);
-                onlineDate = message.date;
+        if (TlCompat.is(update, "TLGen_Update_updateNewMessage", "TLGen_Update_updateNewChannelMessage")) {
+            Object msgObj = TlCompat.field(update, "message");
+            if (msgObj instanceof TLRPC.Message) {
+                TLRPC.Message message = (TLRPC.Message) msgObj;
+                if (isIncomingMessage(message)) {
+                    onlineUserId = getFromId(message);
+                    onlineDate = message.date;
+                }
             }
-        } else if (typedUpdate instanceof org.telegram.tgnet.tl.TL_update.TL_updateNewChannelMessage) {
-            TLRPC.Message message = ((org.telegram.tgnet.tl.TL_update.TL_updateNewChannelMessage) typedUpdate).message;
-            if (isIncomingMessage(message)) {
-                onlineUserId = getFromId(message);
-                onlineDate = message.date;
+        } else if (TlCompat.is(update, "TLGen_Update_updateEditMessage")) {
+            Object msgObj = TlCompat.field(update, "message");
+            if (msgObj instanceof TLRPC.Message) {
+                TLRPC.Message message = (TLRPC.Message) msgObj;
+                if (isIncomingMessage(message) && message.edit_date > 0) {
+                    onlineUserId = getFromId(message);
+                    onlineDate = message.edit_date;
+                }
             }
-        } else if (typedUpdate instanceof org.telegram.tgnet.tl.TL_update.TL_updateEditMessage) {
-            TLRPC.Message message = ((org.telegram.tgnet.tl.TL_update.TL_updateEditMessage) typedUpdate).message;
-            if (isIncomingMessage(message) && message.edit_date > 0) {
-                onlineUserId = getFromId(message);
-                onlineDate = message.edit_date;
-            }
-        } else if (typedUpdate instanceof org.telegram.tgnet.tl.TL_update.TL_updateUserTyping) {
-            onlineUserId = ((org.telegram.tgnet.tl.TL_update.TL_updateUserTyping) typedUpdate).user_id;
+        } else if (TlCompat.is(update, "TLGen_Update_updateUserTyping")) {
+            onlineUserId = TlCompat.l(update, "user_id");
             onlineDate = (int) (System.currentTimeMillis() / 1000L);
-        } else if (typedUpdate instanceof org.telegram.tgnet.tl.TL_update.TL_updateChatUserTyping) {
-            org.telegram.tgnet.tl.TL_update.TL_updateChatUserTyping typing = (org.telegram.tgnet.tl.TL_update.TL_updateChatUserTyping) typedUpdate;
-            onlineUserId = typing.from_id != null ? typing.from_id.user_id : 0;
+        } else if (TlCompat.is(update, "TLGen_Update_updateChatUserTyping")) {
+            Object fromId = TlCompat.field(update, "from_id");
+            onlineUserId = fromId != null ? TlCompat.l(fromId, "user_id") : 0;
             onlineDate = (int) (System.currentTimeMillis() / 1000L);
         }
         saveLastOnline(currentAccount, onlineUserId, onlineDate);
@@ -287,8 +278,9 @@ public class ProcessUpdates extends XC_MethodHook {
     }
 
     private static long getFromId(TLRPC.Message message) {
-        if (message.from_id instanceof TLRPC.TL_peerUser) {
-            return message.from_id.user_id;
+        Object fromId = TlCompat.field(message, "from_id");
+        if (TlCompat.is(fromId, "TLGen_Peer_peerUser")) {
+            return TlCompat.l(fromId, "user_id");
         }
         return 0L;
     }
@@ -302,8 +294,8 @@ public class ProcessUpdates extends XC_MethodHook {
             return;
         }
         if (!ni.shikatu.re_extera.settings.Settings.getSaveBotChats()) {
-            org.telegram.tgnet.TLRPC.User user = org.telegram.messenger.MessagesController.getInstance(currentAccount).getUser(did);
-            if (user != null && user.bot) {
+            Object user = TlCompat.getUser(currentAccount, did);
+            if (user != null && TlCompat.b(user, "bot")) {
                 return;
             }
         }
@@ -329,41 +321,40 @@ public class ProcessUpdates extends XC_MethodHook {
         });
     }
 
-    private void processDeleteMessages(org.telegram.tgnet.tl.TL_update.TL_updateDeleteMessages update, final int currentAccount, android.util.SparseArray<Long> midToDid) {
-        if (update.messages == null) {
-            return;
+    private void processDeleteMessages(Object update, final int currentAccount, android.util.SparseArray<Long> midToDid) {
+        Object messages = TlCompat.field(update, "messages");
+        if (messages instanceof List) {
+            serverDeletedMessageIds.addAll((List<Integer>) messages);
         }
-        serverDeletedMessageIds.addAll(update.messages);
     }
 
-    private void processDeleteScheduledMessages(org.telegram.tgnet.tl.TL_update.TL_updateDeleteScheduledMessages update, int currentAccount) {
-        long dialogId = DialogObject.getPeerDialogId(update.peer);
-        // update.sent_messages = IDs of the NEW real messages that were just delivered
-        //   from the scheduled list — these must NOT be deleted, they are live messages.
-        // update.messages     = IDs of the scheduled-slot entries being removed.
-        //   Only these should be saved as "deleted scheduled messages".
-        if (update.sent_messages != null && !update.sent_messages.isEmpty()) {
+    private void processDeleteScheduledMessages(Object update, int currentAccount) {
+        long dialogId = TlCompat.peerDialogId(TlCompat.field(update, "peer"));
+        Object sent = TlCompat.field(update, "sent_messages");
+        Object messages = TlCompat.field(update, "messages");
+        if (sent instanceof List && !((List) sent).isEmpty()) {
             Main.log("processDeleteScheduledMessages: ignoring %d sent_messages (live) for did=%d",
-                    update.sent_messages.size(), dialogId);
+                    ((List) sent).size(), dialogId);
         }
-        if (update.messages == null || update.messages.isEmpty()) {
+        if (!(messages instanceof List) || ((List) messages).isEmpty()) {
             return;
         }
-        ArrayList<Integer> toDelete = new ArrayList<>(update.messages);
+        ArrayList<Integer> toDelete = new ArrayList<>((List<Integer>) messages);
         Main.log("processDeleteScheduledMessages: saving %d deleted scheduled ids for did=%d", toDelete.size(), dialogId);
         InternalUtils.deleteMessages(currentAccount, dialogId, toDelete, true);
     }
 
-    private void processDeleteChannelMessages(org.telegram.tgnet.tl.TL_update.TL_updateDeleteChannelMessages update, LongSparseArray<ArrayList<Integer>> channelDeleted) {
-        if (update.messages == null || update.messages.isEmpty()) {
+    private void processDeleteChannelMessages(Object update, LongSparseArray<ArrayList<Integer>> channelDeleted) {
+        Object messages = TlCompat.field(update, "messages");
+        if (!(messages instanceof List) || ((List) messages).isEmpty()) {
             return;
         }
-        long did = -update.channel_id;
+        long did = -TlCompat.l(update, "channel_id");
         ArrayList<Integer> acc = (ArrayList) channelDeleted.get(did);
         if (acc == null) {
             acc = new ArrayList<>();
             channelDeleted.put(did, acc);
         }
-        acc.addAll(update.messages);
+        acc.addAll((List<Integer>) messages);
     }
 }

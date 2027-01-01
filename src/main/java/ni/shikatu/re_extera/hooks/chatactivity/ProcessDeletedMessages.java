@@ -7,7 +7,7 @@ import ni.shikatu.re_extera.settings.Settings;
 import ni.shikatu.re_extera.utils.MessageUtils;
 import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.MessageObject;
-import org.telegram.tgnet.TLRPC;
+import ni.shikatu.re_extera.utils.TlCompat;
 import org.telegram.ui.ChatActivity;
 
 public class ProcessDeletedMessages extends XC_MethodHook {
@@ -34,8 +34,8 @@ public class ProcessDeletedMessages extends XC_MethodHook {
 
         // 3. Verify that the deletion event actually matches this ChatActivity
         long channelId = param.args.length > 1 && param.args[1] instanceof Long ? ((Long) param.args[1]).longValue() : 0;
-        TLRPC.Chat currentChat = thisObject.getCurrentChat();
-        if (ChatObject.isChannel(currentChat)) {
+        Object currentChat = TlCompat.call(thisObject, "getCurrentChat");
+        if (Boolean.TRUE.equals(TlCompat.callStatic(ChatObject.class, "isChannel", currentChat))) {
             if (channelId == 0 && thisObject.getMergeDialogId() != 0) {
                 // allowed for merged dialog
             } else if (channelId != -dialogId) {

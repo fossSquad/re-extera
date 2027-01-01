@@ -17,7 +17,7 @@ import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.NotificationCenter;
-import org.telegram.tgnet.TLRPC;
+import ni.shikatu.re_extera.utils.TlCompat;
 
 public class DeleteDialogHook extends XC_MethodHook {
     private static final ConcurrentHashMap<Long, Long> manualDeleteDialogs = new ConcurrentHashMap<>();
@@ -52,8 +52,8 @@ public class DeleteDialogHook extends XC_MethodHook {
                 return;
             }
             if (!Settings.getSaveBotChats() && did != 0) {
-                TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(did);
-                if (user != null && user.bot) {
+                Object user = TlCompat.getUser(currentAccount, did);
+                if (user != null && TlCompat.b(user, "bot")) {
                     return;
                 }
             }

@@ -4,26 +4,26 @@ import de.robv.android.xposed.XC_MethodHook;
 import java.util.ArrayList;
 import java.util.function.Predicate;
 import ni.shikatu.re_extera.utils.ShadowbanCache;
-import org.telegram.tgnet.TLRPC;
+import ni.shikatu.re_extera.utils.TlCompat;
 
 public class GetDialogsArray extends XC_MethodHook {
     public void afterHookedMethod(XC_MethodHook.MethodHookParam param) {
         Object result = param.getResult();
         if (result instanceof ArrayList) {
-            ArrayList<TLRPC.Dialog> dialogs = (ArrayList) result;
+            ArrayList<Object> dialogs = (ArrayList) result;
             if (dialogs.isEmpty()) {
                 return;
             }
             dialogs.removeIf(new Predicate() { 
                 @Override // java.util.function.Predicate
                 public final boolean test(Object obj) {
-                    return GetDialogsArray.lambda$afterHookedMethod$0((TLRPC.Dialog) obj);
+                    return GetDialogsArray.lambda$afterHookedMethod$0(obj);
                 }
             });
         }
     }
 
-    static /* synthetic */ boolean lambda$afterHookedMethod$0(TLRPC.Dialog dialog) {
-        return dialog != null && dialog.id > 0 && ShadowbanCache.shouldHideDialog(dialog.id);
+    static /* synthetic */ boolean lambda$afterHookedMethod$0(Object dialog) {
+        long id = TlCompat.l(dialog, "id"); return dialog != null && id > 0 && ShadowbanCache.shouldHideDialog(id);
     }
 }

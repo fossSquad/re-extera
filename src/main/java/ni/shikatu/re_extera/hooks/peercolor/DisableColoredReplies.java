@@ -2,7 +2,7 @@ package ni.shikatu.re_extera.hooks.peercolor;
 
 import de.robv.android.xposed.XC_MethodHook;
 import ni.shikatu.re_extera.settings.Settings;
-import org.telegram.tgnet.TLRPC;
+import ni.shikatu.re_extera.utils.TlCompat;
 
 public class DisableColoredReplies {
     
@@ -10,9 +10,8 @@ public class DisableColoredReplies {
         @Override
         public void beforeHookedMethod(MethodHookParam param) {
             if (Settings.getDisableColoredReplies()) {
-                TLRPC.User user = (TLRPC.User) param.args[0];
-                if (user != null) {
-                    param.setResult((int) (user.id % 7));
+                if (param.args[0] != null) {
+                    param.setResult((int) (TlCompat.l(param.args[0], "id") % 7));
                 } else {
                     param.setResult(0);
                 }
@@ -33,9 +32,8 @@ public class DisableColoredReplies {
         @Override
         public void beforeHookedMethod(MethodHookParam param) {
             if (Settings.getDisableColoredReplies()) {
-                TLRPC.Chat chat = (TLRPC.Chat) param.args[0];
-                if (chat != null) {
-                    param.setResult((int) (chat.id % 7));
+                if (param.args[0] != null) {
+                    param.setResult((int) (TlCompat.l(param.args[0], "id") % 7));
                 } else {
                     param.setResult(0);
                 }

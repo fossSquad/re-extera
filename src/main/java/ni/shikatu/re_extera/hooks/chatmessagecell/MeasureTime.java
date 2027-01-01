@@ -22,6 +22,7 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.TLRPC;
+import ni.shikatu.re_extera.utils.TlCompat;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Components.ColoredImageSpan;
@@ -236,9 +237,9 @@ public class MeasureTime extends XC_MethodHook {
             if (obj != null && obj.messageOwner != null && obj.messageOwner.reply_to != null) {
                 int replyToMsgId = obj.messageOwner.reply_to.reply_to_msg_id;
                 if (replyToMsgId != 0 && mc.getTopicsController() != null) {
-                    TLRPC.TL_forumTopic topic = mc.getTopicsController().findTopic(-did, replyToMsgId);
-                    if (topic != null && topic.read_inbox_max_id > 0) {
-                        return topic.read_inbox_max_id;
+                    Object topic = TlCompat.call(mc.getTopicsController(), "findTopic", Long.valueOf(-did), Long.valueOf(replyToMsgId));
+                    if (topic != null && TlCompat.i(topic, "read_inbox_max_id") > 0) {
+                        return TlCompat.i(topic, "read_inbox_max_id");
                     }
                 }
             }
@@ -248,10 +249,11 @@ public class MeasureTime extends XC_MethodHook {
                 return tracked;
             }
 
-            TLRPC.Dialog dialog = mc.getDialog(did);
-            if (dialog != null && dialog.read_inbox_max_id > 0) {
-                ServerReadTracker.seed(currentAccount, did, dialog.read_inbox_max_id);
-                return dialog.read_inbox_max_id;
+            Object dialog = TlCompat.getDialog(currentAccount, did);
+            if (dialog != null && TlCompat.i(dialog, "read_inbox_max_id") > 0) {
+                int maxId = TlCompat.i(dialog, "read_inbox_max_id");
+                ServerReadTracker.seed(currentAccount, did, maxId);
+                return maxId;
             }
 
             Integer cachedMax = mc.dialogs_read_inbox_max.get(did);

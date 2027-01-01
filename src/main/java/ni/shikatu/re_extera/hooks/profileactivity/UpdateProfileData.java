@@ -23,6 +23,7 @@ import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.Vector;
+import ni.shikatu.re_extera.utils.TlCompat;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ProfileActivity;
 
@@ -175,13 +176,14 @@ public class UpdateProfileData extends XC_MethodHook {
 
     private void getRealLastSeenTime(int currentAccount, long userId, final TimeCallback callback) {
         try {
-            TLRPC.TL_users_getUsers request = new TLRPC.TL_users_getUsers();
-            TLRPC.InputUser inputUser = MessagesController.getInstance(currentAccount).getInputUser(userId);
-            if (inputUser == null) {
+            Object request = TlCompat.create("TLMethod_users_getUsers");
+            Object inputUser = TlCompat.getInputUser(currentAccount, userId);
+            if (request == null || inputUser == null) {
                 callback.onTime(0);
             } else {
-                request.id.add(inputUser);
-                ConnectionsManager.getInstance(currentAccount).sendRequest(request, new RequestDelegate() { 
+                java.util.List ids = (java.util.List) TlCompat.field(request, "id");
+                if (ids != null) ids.add(inputUser);
+                TlCompat.sendRequest(ConnectionsManager.getInstance(currentAccount), request, new RequestDelegate() {
                     public final void run(TLObject tLObject, TLRPC.TL_error tL_error) {
                         lambda$getRealLastSeenTime$2(callback, tLObject, tL_error);
                     }
@@ -199,10 +201,10 @@ public class UpdateProfileData extends XC_MethodHook {
             Vector<?> vector = (Vector) response;
             if (!vector.objects.isEmpty()) {
                 Object patt5524$temp = vector.objects.get(0);
-                if (patt5524$temp instanceof TLRPC.User) {
-                    TLRPC.User user = (TLRPC.User) patt5524$temp;
-                    if (user.status != null) {
-                        callback.onTime(getTimeFromStatus(user.status));
+                if (TlCompat.is(patt5524$temp, "TLGen_User")) {
+                    Object status = TlCompat.field(patt5524$temp, "status");
+                    if (status != null) {
+                        callback.onTime(getTimeFromStatus(status));
                         return;
                     }
                 }
@@ -211,11 +213,11 @@ public class UpdateProfileData extends XC_MethodHook {
         callback.onTime(0);
     }
 
-    private int getTimeFromStatus(TLRPC.UserStatus status) {
-        if (status instanceof TLRPC.TL_userStatusOnline) {
+    private int getTimeFromStatus(Object status) {
+        if (TlCompat.is(status, "TLGen_UserStatus_userStatusOnline")) {
             return 0;
         }
-        return status.expires;
+        return TlCompat.i(status, "expires");
     }
 
     private String formatLastSeen(int timestamp) {

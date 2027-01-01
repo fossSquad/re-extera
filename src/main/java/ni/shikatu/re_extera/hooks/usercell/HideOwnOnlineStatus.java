@@ -5,7 +5,7 @@ import java.lang.reflect.Field;
 import ni.shikatu.re_extera.localization.Localization;
 import ni.shikatu.re_extera.settings.Settings;
 import org.telegram.messenger.UserConfig;
-import org.telegram.tgnet.TLRPC;
+import ni.shikatu.re_extera.utils.TlCompat;
 import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
 
@@ -18,7 +18,7 @@ public class HideOwnOnlineStatus extends XC_MethodHook {
         try {
             Object user = getField(param.thisObject, "currentObject");
             int account = getIntField(param.thisObject, "currentAccount");
-            if (!(user instanceof TLRPC.User) || ((TLRPC.User) user).id != UserConfig.getInstance(account).getClientUserId()) {
+            if (!TlCompat.is(user, "TLGen_User") || TlCompat.l(user, "id") != UserConfig.getInstance(account).getClientUserId()) {
                 return;
             }
             SimpleTextView statusView = (SimpleTextView) getField(param.thisObject, "statusTextView");

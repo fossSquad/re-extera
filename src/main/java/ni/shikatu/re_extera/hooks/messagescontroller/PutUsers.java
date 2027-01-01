@@ -6,7 +6,7 @@ import de.robv.android.xposed.XC_MethodHook;
 import ni.shikatu.re_extera.Main;
 import ni.shikatu.re_extera.db.ReExteraDb;
 import ni.shikatu.re_extera.settings.Settings;
-import org.telegram.tgnet.TLRPC;
+import ni.shikatu.re_extera.utils.TlCompat;
 
 public class PutUsers extends XC_MethodHook {
     @Override
@@ -30,21 +30,22 @@ public class PutUsers extends XC_MethodHook {
             if (!(usersArg instanceof List)) {
                 return;
             }
-            List<TLRPC.User> copy;
+            List<Object> copy;
             synchronized (usersArg) {
-                copy = new ArrayList<>((List<TLRPC.User>) usersArg);
+                copy = new ArrayList<>((List<Object>) usersArg);
             }
             if (copy.isEmpty()) {
                 return;
             }
             
             long currentTime = System.currentTimeMillis() / 1000L;
-            for (TLRPC.User user : copy) {
-                if (user != null && user.status != null) {
-                    if (user.status instanceof TLRPC.TL_userStatusOffline) {
-                        ReExteraDb.get().saveLastOnlineAsync(user.id, ((TLRPC.TL_userStatusOffline) user.status).expires);
-                    } else if (user.status instanceof TLRPC.TL_userStatusOnline) {
-                        ReExteraDb.get().saveLastOnlineAsync(user.id, (int) currentTime);
+            for (Object user : copy) {
+                Object status = TlCompat.field(user, "status");
+                if (user != null && status != null) {
+                    if (TlCompat.is(status, "TLGen_UserStatus_userStatusOffline")) {
+                        ReExteraDb.get().saveLastOnlineAsync(TlCompat.l(user, "id"), TlCompat.i(status, "expires"));
+                    } else if (TlCompat.is(status, "TLGen_UserStatus_userStatusOnline")) {
+                        ReExteraDb.get().saveLastOnlineAsync(TlCompat.l(user, "id"), (int) currentTime);
                     }
                 }
             }

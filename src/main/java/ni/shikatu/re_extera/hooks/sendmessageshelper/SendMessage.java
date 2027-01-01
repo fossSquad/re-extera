@@ -21,6 +21,7 @@ import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
+import ni.shikatu.re_extera.utils.TlCompat;
 import org.telegram.ui.ChatActivity;
 import org.telegram.ui.LaunchActivity;
 
@@ -50,12 +51,12 @@ public class SendMessage extends XC_MethodHook {
     }
 
     private static final class QuoteAuthor {
-        final TLRPC.Chat chat;
+        final Object chat;
         final int messageId;
         final String name;
-        final TLRPC.User user;
+        final Object user;
 
-        QuoteAuthor(String name, TLRPC.User user, TLRPC.Chat chat, int messageId) {
+        QuoteAuthor(String name, Object user, Object chat, int messageId) {
             this.name = name;
             this.user = user;
             this.chat = chat;
@@ -151,13 +152,13 @@ public class SendMessage extends XC_MethodHook {
     private QuoteAuthor resolveQuoteAuthor(int currentAccount, MessageObject messageObject) {
         QuoteAuthor author;
         TLRPC.Message message = messageObject.messageOwner;
-        MessagesController controller = MessagesController.getInstance(currentAccount);
-        QuoteAuthor author2 = resolvePeerAuthor(controller, message.from_id, message.id);
+        QuoteAuthor author2 = resolvePeerAuthor(currentAccount, TlCompat.field(message, "from_id"), message.id);
         if (author2 != null) {
             return author2;
         }
-        if (message.post && (message.peer_id instanceof TLRPC.TL_peerChannel)) {
-            TLRPC.Chat channel = controller.getChat(Long.valueOf(message.peer_id.channel_id));
+        Object peerId = TlCompat.field(message, "peer_id");
+        if (message.post && TlCompat.is(peerId, "TLGen_Peer_peerChannel")) {
+            Object channel = TlCompat.getChat(currentAccount, TlCompat.l(peerId, "channel_id"));
             QuoteAuthor author3 = createChatAuthor(channel, message.id);
             if (author3 != null) {
                 return author3;
@@ -165,60 +166,64 @@ public class SendMessage extends XC_MethodHook {
         }
         long senderId = messageObject.getSenderId();
         if (senderId > 0) {
-            TLRPC.User user = controller.getUser(Long.valueOf(senderId));
+            Object user = TlCompat.getUser(currentAccount, senderId);
             QuoteAuthor author4 = createUserAuthor(user, message.id);
             if (author4 != null) {
                 return author4;
             }
         } else if (senderId < 0) {
-            TLRPC.Chat chat = controller.getChat(Long.valueOf(-senderId));
+            Object chat = TlCompat.getChat(currentAccount, -senderId);
             QuoteAuthor author5 = createChatAuthor(chat, message.id);
             if (author5 != null) {
                 return author5;
             }
         }
-        if (message.fwd_from != null) {
-            QuoteAuthor author6 = resolvePeerAuthor(controller, message.fwd_from.from_id, message.id);
+        Object fwdFrom = TlCompat.field(message, "fwd_from");
+        if (fwdFrom != null) {
+            QuoteAuthor author6 = resolvePeerAuthor(currentAccount, TlCompat.field(fwdFrom, "from_id"), message.id);
             if (author6 != null) {
                 return author6;
             }
-            if (message.fwd_from.saved_from_peer != null && (author = resolvePeerAuthor(controller, message.fwd_from.saved_from_peer, message.id)) != null) {
+            Object savedFrom = TlCompat.field(fwdFrom, "saved_from_peer");
+            if (savedFrom != null && (author = resolvePeerAuthor(currentAccount, savedFrom, message.id)) != null) {
                 return author;
             }
-            if (message.fwd_from.from_name != null && !message.fwd_from.from_name.isEmpty()) {
-                return new QuoteAuthor(message.fwd_from.from_name, null, null, message.id);
+            String fromName = TlCompat.s(fwdFrom, "from_name");
+            if (fromName != null && !fromName.isEmpty()) {
+                return new QuoteAuthor(fromName, null, null, message.id);
             }
         }
-        TLRPC.User self = controller.getUser(Long.valueOf(UserConfig.getInstance(currentAccount).clientUserId));
+        Object self = TlCompat.getUser(currentAccount, UserConfig.getInstance(currentAccount).clientUserId);
         return createUserAuthor(self, message.id);
     }
 
-    private QuoteAuthor resolvePeerAuthor(MessagesController controller, TLRPC.Peer peer, int messageId) {
-        if (peer instanceof TLRPC.TL_peerUser) {
-            return createUserAuthor(controller.getUser(Long.valueOf(peer.user_id)), messageId);
+    private QuoteAuthor resolvePeerAuthor(int currentAccount, Object peer, int messageId) {
+        if (TlCompat.is(peer, "TLGen_Peer_peerUser")) {
+            return createUserAuthor(TlCompat.getUser(currentAccount, TlCompat.l(peer, "user_id")), messageId);
         }
-        if (peer instanceof TLRPC.TL_peerChannel) {
-            return createChatAuthor(controller.getChat(Long.valueOf(peer.channel_id)), messageId);
+        if (TlCompat.is(peer, "TLGen_Peer_peerChannel")) {
+            return createChatAuthor(TlCompat.getChat(currentAccount, TlCompat.l(peer, "channel_id")), messageId);
         }
-        if (peer instanceof TLRPC.TL_peerChat) {
-            return createChatAuthor(controller.getChat(Long.valueOf(peer.chat_id)), messageId);
+        if (TlCompat.is(peer, "TLGen_Peer_peerChat")) {
+            return createChatAuthor(TlCompat.getChat(currentAccount, TlCompat.l(peer, "chat_id")), messageId);
         }
         return null;
     }
 
-    private QuoteAuthor createUserAuthor(TLRPC.User user, int messageId) {
+    private QuoteAuthor createUserAuthor(Object user, int messageId) {
         String name;
-        if (user == null || (name = UserObject.getUserName(user)) == null || name.isEmpty()) {
+        if (user == null || (name = (String) TlCompat.callStatic(UserObject.class, "getUserName", user)) == null || name.isEmpty()) {
             return null;
         }
         return new QuoteAuthor(name, user, null, messageId);
     }
 
-    private QuoteAuthor createChatAuthor(TLRPC.Chat chat, int messageId) {
-        if (chat == null || chat.title == null || chat.title.isEmpty()) {
+    private QuoteAuthor createChatAuthor(Object chat, int messageId) {
+        String title = TlCompat.s(chat, "title");
+        if (chat == null || title == null || title.isEmpty()) {
             return null;
         }
-        return new QuoteAuthor(chat.title, null, chat, messageId);
+        return new QuoteAuthor(title, null, chat, messageId);
     }
 
     private TLRPC.MessageEntity createAuthorEntity(QuoteAuthor author, int length) {
@@ -232,22 +237,22 @@ public class SendMessage extends XC_MethodHook {
         return TextUtils.createNewTextUrlQuote(url, length);
     }
 
-    private String createChatUrl(TLRPC.Chat chat, int messageId) {
+    private String createChatUrl(Object chat, int messageId) {
         if (chat == null) {
             return null;
         }
-        String username = ChatObject.getPublicUsername(chat);
+        String username = (String) TlCompat.callStatic(ChatObject.class, "getPublicUsername", chat);
         if (username != null && !username.isEmpty()) {
             return "tg://resolve?domain=" + username;
         }
-        if (!ChatObject.isChannel(chat) || chat.id == 0 || messageId <= 0) {
+        long chatId = TlCompat.l(chat, "id");
+        if (!Boolean.TRUE.equals(TlCompat.callStatic(ChatObject.class, "isChannel", chat)) || chatId == 0 || messageId <= 0) {
             return null;
         }
-        return "tg://privatepost?channel=" + chat.id + "&post=" + messageId;
+        return "tg://privatepost?channel=" + chatId + "&post=" + messageId;
     }
 
     private void replaceCustomEmojisNoCheck(int currentAccount, long dialogId, ArrayList<TLRPC.MessageEntity> entities, boolean replaceOnlyLocal) {
-        TLRPC.ChatFull chatInfo;
         TLRPC.TL_messages_stickerSet stickerSet;
         if (entities == null || entities.isEmpty()) {
             return;
@@ -256,7 +261,15 @@ public class SendMessage extends XC_MethodHook {
             return;
         }
         HashSet<Long> groupEmoji = new HashSet<>();
-        if (!replaceOnlyLocal && dialogId < 0 && (chatInfo = MessagesController.getInstance(currentAccount).getChatFull(-dialogId)) != null && chatInfo.emojiset != null && (stickerSet = MediaDataController.getInstance(currentAccount).getGroupStickerSetById(chatInfo.emojiset)) != null && stickerSet.documents != null) {
+        Object chatInfo = !replaceOnlyLocal && dialogId < 0 ? TlCompat.getChatFull(currentAccount, -dialogId) : null;
+        Object emojiSet = chatInfo != null ? TlCompat.field(chatInfo, "emojiset") : null;
+        if (emojiSet != null) {
+            Object stickerSetObj = TlCompat.call(org.telegram.messenger.MediaDataController.getInstance(currentAccount), "getGroupStickerSetById", emojiSet);
+            stickerSet = stickerSetObj instanceof TLRPC.TL_messages_stickerSet ? (TLRPC.TL_messages_stickerSet) stickerSetObj : null;
+        } else {
+            stickerSet = null;
+        }
+        if (stickerSet != null && stickerSet.documents != null) {
             for (TLRPC.Document document : stickerSet.documents) {
                 groupEmoji.add(Long.valueOf(document.id));
             }

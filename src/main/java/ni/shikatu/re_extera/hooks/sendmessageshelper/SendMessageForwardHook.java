@@ -7,6 +7,7 @@ import java.util.Iterator;
 import ni.shikatu.re_extera.db.ReExteraDb;
 import ni.shikatu.re_extera.utils.MessageForwarder;
 import ni.shikatu.re_extera.utils.ReflectionUtils;
+import ni.shikatu.re_extera.utils.TlCompat;
 import org.telegram.messenger.AccountInstance;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
@@ -67,20 +68,25 @@ public class SendMessageForwardHook extends XC_MethodHook {
     }
 
     private boolean isSourcePeerNoForwardsRaw(MessageObject obj) {
-        TLRPC.UserFull userFull;
-        TLRPC.Chat migratedTo;
         long dialogId = obj.getDialogId();
-        MessagesController controller = MessagesController.getInstance(obj.currentAccount);
         if (dialogId >= 0) {
-            return dialogId > 0 && (userFull = controller.getUserFull(dialogId)) != null && (userFull.noforwards_peer_enabled || userFull.noforwards_my_enabled);
+            if (dialogId <= 0) return false;
+            Object userFull = TlCompat.getUserFull(obj.currentAccount, dialogId);
+            return userFull != null && (TlCompat.b(userFull, "noforwards_peer_enabled") || TlCompat.b(userFull, "noforwards_my_enabled"));
         }
-        TLRPC.Chat chat = controller.getChat(Long.valueOf(-dialogId));
+        Object chat = TlCompat.getChat(obj.currentAccount, -dialogId);
         if (chat == null) {
             return false;
         }
-        if (chat.noforwards) {
+        if (TlCompat.b(chat, "noforwards")) {
             return true;
         }
-        return (chat.migrated_to == null || (migratedTo = controller.getChat(Long.valueOf(chat.migrated_to.channel_id))) == null || !migratedTo.noforwards) ? false : true;
+        Object migratedTo = TlCompat.field(chat, "migrated_to");
+        if (migratedTo == null) {
+            return false;
+        }
+        long channelId = TlCompat.l(migratedTo, "channel_id");
+        Object migratedChat = channelId == 0 ? null : TlCompat.getChat(obj.currentAccount, -channelId);
+        return migratedChat != null && !TlCompat.b(migratedChat, "noforwards");
     }
 }

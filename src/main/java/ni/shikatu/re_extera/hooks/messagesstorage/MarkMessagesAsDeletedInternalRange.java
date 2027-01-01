@@ -13,7 +13,7 @@ import org.telegram.SQLite.SQLiteCursor;
 import org.telegram.SQLite.SQLiteDatabase;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.MessagesStorage;
-import org.telegram.tgnet.TLRPC;
+import ni.shikatu.re_extera.utils.TlCompat;
 
 public class MarkMessagesAsDeletedInternalRange extends XC_MethodHook {
     private final ReExteraDb redb = ReExteraDb.get();
@@ -31,8 +31,8 @@ public class MarkMessagesAsDeletedInternalRange extends XC_MethodHook {
                 return;
             }
             if (!Settings.getSaveBotChats()) {
-                TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(did);
-                if (user != null && user.bot) {
+                Object user = TlCompat.getUser(currentAccount, did);
+                if (user != null && TlCompat.b(user, "bot")) {
                     return;
                 }
             }

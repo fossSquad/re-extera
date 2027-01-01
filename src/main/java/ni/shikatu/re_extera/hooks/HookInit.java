@@ -82,7 +82,6 @@ import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
-import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.Cells.ChatMessageCell;
 import org.telegram.ui.Cells.DialogCell;
@@ -176,6 +175,32 @@ public final class HookInit {
         });
     }
 
+    private void tryHookByTypes(String name, final Class<?> clazz, final String methodName, final XC_MethodHook hook, final String... specs) {
+        tryAddHook(name, new HookRegistrar() {
+            @Override
+            public final XC_MethodHook.Unhook register() {
+                for (java.lang.reflect.Method m : clazz.getDeclaredMethods()) {
+                    if (!m.getName().equals(methodName)) continue;
+                    Class<?>[] pts = m.getParameterTypes();
+                    if (pts.length != specs.length) continue;
+                    boolean ok = true;
+                    for (int i = 0; i < pts.length; i++) {
+                        if (!ni.shikatu.re_extera.utils.TlCompat.parameterMatches(pts[i], specs[i])) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if (ok) {
+                        m.setAccessible(true);
+                        return XposedBridge.hookMethod(m, hook);
+                    }
+                }
+                ni.shikatu.re_extera.utils.HookLookup.logMiss(name, clazz, methodName);
+                throw new RuntimeException(new NoSuchMethodException(clazz.getName() + "." + methodName + " by types"));
+            }
+        });
+    }
+
     public void startSendRequestHook() {
         int hooked = 0;
         for (java.lang.reflect.Method method : ConnectionsManager.class.getDeclaredMethods()) {
@@ -202,19 +227,20 @@ public final class HookInit {
 
     public void startIntercepting() {
         startSendRequestHook();
-        tryHook("MessagesController.processUpdates", MessagesController.class, "processUpdates", new ProcessUpdates(), TLRPC.Updates.class, Boolean.TYPE);
+        tryHookByTypes("MessagesController.processUpdates", MessagesController.class, "processUpdates", new ProcessUpdates(), "TLGen_Updates", "boolean");
         tryHook("MessagesController.processUpdateArray", MessagesController.class, "processUpdateArray", new PreserveOneTimeMessages(), ArrayList.class, ArrayList.class, ArrayList.class, Boolean.TYPE, Integer.TYPE);
         tryHook("MessagesController.putUsers", MessagesController.class, "putUsers", new ni.shikatu.re_extera.hooks.messagescontroller.PutUsers(), ArrayList.class, Boolean.TYPE);
-        tryHook("MessagesController.isChatNoForwards(Chat)", MessagesController.class, "isChatNoForwards", new IsChatNoForwards(), TLRPC.Chat.class);
+        tryHook("MessagesController.putUsers(3arg)", MessagesController.class, "putUsers", new ni.shikatu.re_extera.hooks.messagescontroller.PutUsers(), ArrayList.class, Boolean.TYPE, Integer.TYPE);
+        tryHookByTypes("MessagesController.isChatNoForwards(Chat)", MessagesController.class, "isChatNoForwards", new IsChatNoForwards(), "TLGen_Chat");
         tryHook("MessagesController.isChatNoForwards(long)", MessagesController.class, "isChatNoForwards", new IsChatNoForwards(), Long.TYPE);
-        tryHook("MessagesController.isUserNoForwards", MessagesController.class, "isUserNoForwards", new IsUserNoForwards(), TLRPC.UserFull.class);
+        tryHookByTypes("MessagesController.isUserNoForwards", MessagesController.class, "isUserNoForwards", new IsUserNoForwards(), "TLGen_UserFull");
         tryHook("MessagesController.isUserNoForwards(long)", MessagesController.class, "isUserNoForwards", new IsUserNoForwards(), Long.TYPE);
         tryHook("MessagesController.isPeerNoForwards(long)", MessagesController.class, "isPeerNoForwards", new IsPeerNoForwards(), Long.TYPE);
         tryHook("MessagesController.checkDeletingTask", MessagesController.class, "checkDeletingTask", new CheckDeletingTask(), Boolean.TYPE);
         tryHookByMinArgCount("MessagesController.deleteMessages", MessagesController.class, "deleteMessages", 7, new DeleteMessages());
         tryHook("MessagesController.getDialogs", MessagesController.class, "getDialogs", new FilterShadowbannedDialogs(), Integer.TYPE);
         tryHook("MessagesController.sortDialogs", MessagesController.class, "sortDialogs", new SortDialogsHook(), LongSparseArray.class);
-        tryHook("MessagesController.processLoadedDialogs", MessagesController.class, "processLoadedDialogs", new ProcessLoadedDialogs(), TLRPC.messages_Dialogs.class, ArrayList.class, ArrayList.class, Integer.TYPE, Integer.TYPE, Integer.TYPE, Integer.TYPE, Boolean.TYPE, Boolean.TYPE, Boolean.TYPE);
+        tryHookByTypes("MessagesController.processLoadedDialogs", MessagesController.class, "processLoadedDialogs", new ProcessLoadedDialogs(), "TLGen_messages_Dialogs", "java.util.ArrayList", "java.util.ArrayList", "int", "int", "int", "int", "boolean", "boolean", "boolean");
         tryHook("SecretVoicePlayer.dismiss", SecretVoicePlayer.class, "dismiss", new SecretVoicePlayerDismiss(), new Class[0]);
         // Telegram 12.9.0 changed method signatures and obfuscated internal methods.
         // markMessagesAsDeleted: (long, ArrayList, boolean, boolean, int, int)
@@ -243,6 +269,7 @@ public final class HookInit {
         tryHookByArgCount("MessagesController.putUser(2arg)", MessagesController.class, "putUser", 2, new isPremium.PutUserHook());
         tryHookByArgCount("MessagesController.putUser(3arg)", MessagesController.class, "putUser", 3, new isPremium.PutUserHook());
         tryHookByArgCount("MessagesController.putUsers(premium)", MessagesController.class, "putUsers", 2, new isPremium.PutUsersHook());
+        tryHookByArgCount("MessagesController.putUsers(premium,3arg)", MessagesController.class, "putUsers", 3, new isPremium.PutUsersHook());
         tryHookByArgCount("MessagesStorage.putUsersInternal", MessagesStorage.class, "putUsersInternal", 1, new isPremium.PutUsersInternalHook());
         for (final java.lang.reflect.Method saveConfigLambda : isPremium.findSaveConfigLambdas()) {
             tryAddHook("UserConfig." + saveConfigLambda.getName(), new HookRegistrar() {
@@ -264,15 +291,15 @@ public final class HookInit {
         tryHook("SendMessagesHelper.sendMessage(forwards)", SendMessagesHelper.class, "sendMessage", new SendMessageForwardHook(), ArrayList.class, Long.TYPE, Boolean.TYPE, Boolean.TYPE, Boolean.TYPE, Integer.TYPE, Integer.TYPE, MessageObject.class, Integer.TYPE, Long.TYPE, Long.TYPE, MessageSuggestionParams.class);
         tryHook("NotificationsController.removeDeletedMessagesFromNotifications", NotificationsController.class, "removeDeletedMessagesFromNotifications", new RemoveDeletedMessagesFromNotification(), LongSparseArray.class, Boolean.TYPE);
         tryHook("NotificationsController.processNewMessages", NotificationsController.class, "processNewMessages", new FilterShadowbannedNotifications(), ArrayList.class, Boolean.TYPE, Boolean.TYPE, CountDownLatch.class);
-        tryHook("MessageObject.canDeleteMessage", MessageObject.class, "canDeleteMessage", new CanDeleteMessage(), Boolean.TYPE, TLRPC.Chat.class);
+        tryHookByTypes("MessageObject.canDeleteMessage", MessageObject.class, "canDeleteMessage", new CanDeleteMessage(), "boolean", "TLGen_Chat");
         tryHook("MessageObject.canForwardMessage", MessageObject.class, "canForwardMessage", new CanForwardMessage(), new Class[0]);
         tryHook("ChatActivity.isPeerNoForwards", ChatActivity.class, "isPeerNoForwards", new IsPeerNoForwards(), new Class[0]);
         tryHookByMinArgCount("ChatActivity.createMenu", ChatActivity.class, "createMenu", 6, new CreateMenuHook());
         tryHookByMinArgCount("ChatActivity.addToSelectedMessages", ChatActivity.class, "addToSelectedMessages", 2, new AddToSelectedMessagesHook());
         tryHook("ChatActivity.fillMessageMenu", ChatActivity.class, "fillMessageMenu", new FillMessageMenu(), MessageObject.class, ArrayList.class, ArrayList.class, ArrayList.class);
         tryHook("ChatActivity.processSelectedOption", ChatActivity.class, "processSelectedOption", new ProcessSelectedOption(), Integer.TYPE);
-        tryHook("LocaleController.formatUserStatus", LocaleController.class, "formatUserStatus", new ni.shikatu.re_extera.hooks.localecontroller.FormatUserStatus(), Integer.TYPE, TLRPC.User.class, boolean[].class, boolean[].class, boolean[].class);
-        tryHook("LocaleController.formatUserStatus(4arg)", LocaleController.class, "formatUserStatus", new ni.shikatu.re_extera.hooks.localecontroller.FormatUserStatus(), Integer.TYPE, TLRPC.User.class, boolean[].class, boolean[].class);
+        tryHookByTypes("LocaleController.formatUserStatus", LocaleController.class, "formatUserStatus", new ni.shikatu.re_extera.hooks.localecontroller.FormatUserStatus(), "int", "TLGen_User", "boolean[]", "boolean[]", "boolean[]");
+        tryHookByTypes("LocaleController.formatUserStatus(4arg)", LocaleController.class, "formatUserStatus", new ni.shikatu.re_extera.hooks.localecontroller.FormatUserStatus(), "int", "TLGen_User", "boolean[]", "boolean[]");
         tryHook("ChatActivity.createView", ChatActivity.class, "createView", new FragmentCreate(), Context.class);
         tryHook("ChatActivity.hasSelectedNoforwardsMessage", ChatActivity.class, "hasSelectedNoforwardsMessage", new HasSelectedNoForwardsMessage(), new Class[0]);
         tryHook("ChatActivity.sendSecretMediaDelete", ChatActivity.class, "sendSecretMediaDelete", new SendSecretMediaDelete(), MessageObject.class);
@@ -345,10 +372,10 @@ public final class HookInit {
         tryHook("ProfileActivity.updateProfileData", ProfileActivity.class, "updateProfileData", new UpdateProfileData(), Boolean.TYPE);
         tryHook("MessagesController.getSponsoredMessages", MessagesController.class, "getSponsoredMessages", new ni.shikatu.re_extera.hooks.messagescontroller.DisableAds(), Long.TYPE);
         
-        tryHook("UserObject.getColorId", org.telegram.messenger.UserObject.class, "getColorId", new ni.shikatu.re_extera.hooks.peercolor.DisableColoredReplies.UserColorId(), TLRPC.User.class);
-        tryHook("UserObject.getEmojiId", org.telegram.messenger.UserObject.class, "getEmojiId", new ni.shikatu.re_extera.hooks.peercolor.DisableColoredReplies.UserEmojiId(), TLRPC.User.class);
-        tryHook("ChatObject.getColorId", org.telegram.messenger.ChatObject.class, "getColorId", new ni.shikatu.re_extera.hooks.peercolor.DisableColoredReplies.ChatColorId(), TLRPC.Chat.class);
-        tryHook("ChatObject.getEmojiId", org.telegram.messenger.ChatObject.class, "getEmojiId", new ni.shikatu.re_extera.hooks.peercolor.DisableColoredReplies.ChatEmojiId(), TLRPC.Chat.class);
+        tryHookByTypes("UserObject.getColorId", org.telegram.messenger.UserObject.class, "getColorId", new ni.shikatu.re_extera.hooks.peercolor.DisableColoredReplies.UserColorId(), "TLGen_User");
+        tryHookByTypes("UserObject.getEmojiId", org.telegram.messenger.UserObject.class, "getEmojiId", new ni.shikatu.re_extera.hooks.peercolor.DisableColoredReplies.UserEmojiId(), "TLGen_User");
+        tryHookByTypes("ChatObject.getColorId", org.telegram.messenger.ChatObject.class, "getColorId", new ni.shikatu.re_extera.hooks.peercolor.DisableColoredReplies.ChatColorId(), "TLGen_Chat");
+        tryHookByTypes("ChatObject.getEmojiId", org.telegram.messenger.ChatObject.class, "getEmojiId", new ni.shikatu.re_extera.hooks.peercolor.DisableColoredReplies.ChatEmojiId(), "TLGen_Chat");
         
         tryHook("ChatMessageCell.setMessageObject", org.telegram.ui.Cells.ChatMessageCell.class, "setMessageObject", new ni.shikatu.re_extera.hooks.chatmessagecell.TransparentDeletedMessages(), MessageObject.class, MessageObject.GroupedMessages.class, Boolean.TYPE, Boolean.TYPE, Boolean.TYPE, Boolean.TYPE);
         tryHook("ChatMessageCell.onMeasure", org.telegram.ui.Cells.ChatMessageCell.class, "onMeasure", new ni.shikatu.re_extera.hooks.chatmessagecell.HideFilteredCell(), Integer.TYPE, Integer.TYPE);
