@@ -1,5 +1,5 @@
 plugins {
-    id 'com.android.library' version '9.1.1'
+    id 'com.android.library' version '9.5.2'
 }
 
 import org.gradle.api.DefaultTask
