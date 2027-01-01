@@ -1,3 +1,133 @@
+def normalize_tg_version(value):
+    match = re.search(r"\d+(?:\.\d+)+", str(value or ""))
+    return match.group(0) if match else str(value or "").strip()
+
+
+def parse_version_tuple(value):
+    match = re.search(r"\d+(?:\.\d+)+", str(value or ""))
+    if not match:
+        return ()
+    return tuple(int(part) for part in match.group(0).split("."))
+
+
+def parse_release_tag(tag):
+    raw = str(tag or "").strip()
+    if raw[:1].lower() == "v":
+        raw = raw[1:]
+    match = re.match(r"^(.+)-(\d+(?:\.\d+)+)-(\d+(?:\.\d+)+)$", raw)
+    if match:
+        return {
+            "tag": tag,
+            "plugin": match.group(1),
+            "min": match.group(2),
+            "max": match.group(3),
+            "range": True,
+        }
+    match = re.match(r"^(.+)-(\d+(?:\.\d+)+)$", raw)
+    if match:
+        return {
+            "tag": tag,
+            "plugin": match.group(1),
+            "min": match.group(2),
+            "max": match.group(2),
+            "range": False,
+        }
+    return None
+
+
+def release_matches_version(info, version):
+    if not info:
+        return False
+    version_tuple = parse_version_tuple(version)
+    min_tuple = parse_version_tuple(info.get("min"))
+    max_tuple = parse_version_tuple(info.get("max"))
+    if not version_tuple or not min_tuple or not max_tuple:
+        return False
+    return min_tuple <= version_tuple <= max_tuple
+
+
+def release_plugin_version(tag):
+    info = parse_release_tag(tag)
+    return info.get("plugin") if info else None
+
+
+def release_label(tag):
+    info = parse_release_tag(tag)
+    if not info:
+        return str(tag or "")
+    if info["min"] == info["max"]:
+        return f"v{info['plugin']} ({info['min']})"
+    return f"v{info['plugin']} ({info['min']}-{info['max']})"
+
+
+def releases_for_version(releases, version):
+    matched = []
+    for rel in releases or []:
+        info = parse_release_tag(rel.get("tag_name", ""))
+        if release_matches_version(info, version):
+            matched.append((rel, info))
+    matched.sort(key=lambda item: parse_version_tuple(item[1].get("plugin")), reverse=True)
+    return [item[0] for item in matched]
+
+
+def build_available_tg_versions(releases, fetched_versions=None, current_tg=None):
+    infos = []
+    for rel in releases or []:
+        info = parse_release_tag(rel.get("tag_name", ""))
+        if info:
+            infos.append(info)
+    if not infos:
+        return []
+
+    candidates = set(fetched_versions or [])
+    for info in infos:
+        candidates.add(info["min"])
+        candidates.add(info["max"])
+    if current_tg:
+        current_tuple = parse_version_tuple(current_tg)
+        if current_tuple:
+            candidates.add(".".join(str(part) for part in current_tuple))
+
+    available = [v for v in candidates if any(release_matches_version(info, v) for info in infos)]
+    available.sort(key=parse_version_tuple, reverse=True)
+    return available
+
+
+def fetch_telegram_versions(stop_below=None, max_pages=15):
+    versions = set()
+    before = None
+    stop_tuple = parse_version_tuple(stop_below) if stop_below else ()
+    headers = {"User-Agent": USER_AGENT}
+    for _ in range(max_pages):
+        url = "https://t.me/s/TAndroidAPK"
+        if before is not None:
+            url += f"?before={before}"
+        try:
+            r = requests.get(url, headers=headers, timeout=15)
+            r.raise_for_status()
+            html = r.text
+        except Exception:
+            break
+
+        text = re.sub(r"<[^>]+>", " ", html)
+        page_versions = re.findall(r"(\d+\.\d+\.\d+)\s*\(\d+\)", text)
+        for version in page_versions:
+            versions.add(version)
+
+        if stop_tuple and any(parse_version_tuple(v) <= stop_tuple for v in page_versions):
+            break
+
+        post_ids = [int(pid) for pid in re.findall(r'data-post="TAndroidAPK/(\d+)"', html)]
+        if not post_ids:
+            break
+        next_before = min(post_ids) - 1
+        if next_before <= 0 or next_before == before:
+            break
+        before = next_before
+
+    return sorted(versions, key=parse_version_tuple, reverse=True)
+
+
 class Loader:
     def __init__(self, plugin: BasePlugin, activity: Activity):
         self.plugin = plugin
@@ -236,13 +366,13 @@ class Loader:
             
             tg_version = str(BuildVars.BUILD_VERSION_STRING or "").strip()
 
-            # Some clients append their own build info to the version ("12.10.1-bbc3d7c"),
-            # while the release tags only carry the plain Telegram version ("-12.10.1").
+            # Release tags use either the ranged scheme
+            # v<plugin>-<min>-<max> or the legacy v<plugin>-<tg>.
             target_release = None
             for candidate in self._version_candidates(tg_version):
-                suffix = f"-{candidate}"
                 for release in releases:
-                    if release.get("tag_name", "").endswith(suffix):
+                    info = parse_release_tag(release.get("tag_name", ""))
+                    if release_matches_version(info, candidate):
                         target_release = release
                         break
                 if target_release:
@@ -283,6 +413,13 @@ class Loader:
     def _needs_update(self, remote_version):
         cached = self.config.get_version(self.channel)
         self.plugin.log(f"Remote: {remote_version}, Cached: {cached}")
+        if self.channel == "release":
+            remote_info = parse_release_tag(remote_version)
+            cached_info = parse_release_tag(cached)
+            if (remote_info and cached_info
+                    and remote_info.get("plugin") == cached_info.get("plugin")
+                    and remote_info.get("min") == cached_info.get("min")):
+                return False
         return str(remote_version) != str(cached)
 
     def _download_dev_dex(self, custom_url=None):

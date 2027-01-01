@@ -223,55 +223,62 @@ class Plugin(BasePlugin):
         self._fetch_cached(f"dev_runs_{branch}", fetch, lambda d: on_loaded(d if d else []))
 
     def _select_release_tg_version(self):
-        def on_loaded(releases_by_tg, current_tg):
-            if not releases_by_tg:
+        def on_loaded(catalog):
+            if not catalog or not catalog.get("versions"):
                 BulletinHelper.show_info("No releases found", get_last_fragment())
                 return
-            
-            tg_versions = list(releases_by_tg.keys())
+
+            tg_versions = list(catalog["versions"])
+            current_tg = catalog.get("current_tg", "")
             if current_tg in tg_versions:
                 tg_versions.remove(current_tg)
                 tg_versions.insert(0, current_tg)
-            
+
             labels = [f"⭐ {v}" if v == current_tg else v for v in tg_versions]
-            
+
             def on_click(bld, idx):
                 bld.dismiss()
-                self._select_release_build(releases_by_tg[tg_versions[idx]], tg_versions[idx] == current_tg)
-                
+                version = tg_versions[idx]
+                releases = releases_for_version(catalog["releases"], version)
+                if not releases:
+                    BulletinHelper.show_info("No releases found", get_last_fragment())
+                    return
+                self._select_release_build(releases, version == current_tg)
+
             AndroidUtilities.runOnUIThread(UIRunnable(lambda: self._show_list_dialog("Select Telegram Version", labels, on_click)))
-            
+
         def fetch():
             try:
                 r = requests.get(RELEASE_API_URL, headers={"User-Agent": USER_AGENT})
                 r.raise_for_status()
                 releases = r.json()
-                
-                grouped = {}
+                current_tg = normalize_tg_version(BuildVars.BUILD_VERSION_STRING)
+
+                min_versions = []
                 for rel in releases:
-                    tag = rel.get("tag_name", "")
-                    if "-" in tag:
-                        tg_ver = tag.split("-")[-1]
-                        if tg_ver not in grouped:
-                            grouped[tg_ver] = []
-                        grouped[tg_ver].append(rel)
-                return grouped
+                    info = parse_release_tag(rel.get("tag_name", ""))
+                    if info and parse_version_tuple(info["min"]):
+                        min_versions.append(parse_version_tuple(info["min"]))
+                stop_below = None
+                if min_versions:
+                    stop_below = ".".join(str(part) for part in min(min_versions))
+
+                fetched_versions = fetch_telegram_versions(stop_below=stop_below)
+                versions = build_available_tg_versions(releases, fetched_versions, current_tg)
+                return {
+                    "releases": releases,
+                    "versions": versions,
+                    "current_tg": current_tg,
+                }
             except Exception as e:
                 self.log(f"Failed to fetch releases: {e}")
                 return None
-                
-        current_tg = BuildVars.BUILD_VERSION_STRING
-        self._fetch_cached("releases", fetch, lambda d: on_loaded(d if d else {}, current_tg))
+
+        self._fetch_cached("releases_catalog", fetch, lambda d: on_loaded(d), ttl=600)
 
     def _select_release_build(self, releases, is_compatible=False):
-        labels = []
-        for rel in releases:
-            tag = rel.get("tag_name", "")
-            if "-" in tag:
-                labels.append(tag.split("-")[0])
-            else:
-                labels.append(tag)
-                
+        labels = [release_label(rel.get("tag_name", "")) for rel in releases]
+
         if labels and is_compatible:
             labels[0] = "⭐ " + labels[0]
         

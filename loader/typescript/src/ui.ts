@@ -2,6 +2,14 @@ import { configManager } from './config'
 import { dexLoader } from './dex'
 import { t } from './i18n'
 import { TAG } from './constants'
+import {
+  compareVersionTuples,
+  normalizeTgVersion,
+  parseReleaseTag,
+  parseVersionTuple,
+  releaseLabel,
+} from './dex'
+import type { ParsedRelease } from './dex'
 import { showBulletin } from './bulletin'
 
 async function pickReleaseVersion(page: inu.ui.UIPage): Promise<void> {
@@ -11,22 +19,31 @@ async function pickReleaseVersion(page: inu.ui.UIPage): Promise<void> {
     return
   }
 
-  const grouped = dexLoader.groupReleasesByTgVersion(releases)
-  const tgVersions = Array.from(grouped.keys())
-  if (tgVersions.length === 0) {
+  const releaseInfos = releases
+    .map((rel) => parseReleaseTag(rel.tag_name || ''))
+    .filter((info): info is ParsedRelease => info !== null)
+  if (releaseInfos.length === 0) {
     showBulletin(t('no_releases'), { icon: inu.icons.animation('info'), duration: 'short' })
     return
   }
 
-  const rawTg = dexLoader.getTelegramVersion().trim()
-  const baseTg = rawTg.split('-')[0]
-  let currentTg: string | null = null
-  if (tgVersions.indexOf(rawTg) !== -1) {
-    currentTg = rawTg
-  } else if (tgVersions.indexOf(baseTg) !== -1) {
-    currentTg = baseTg
+  let stopBelow: string | undefined
+  for (const info of releaseInfos) {
+    if (parseVersionTuple(info.min).length === 0) continue
+    if (!stopBelow || compareVersionTuples(parseVersionTuple(info.min), parseVersionTuple(stopBelow)) < 0) {
+      stopBelow = info.min
+    }
   }
-  if (currentTg) {
+
+  const rawTg = dexLoader.getTelegramVersion().trim()
+  const currentTg = normalizeTgVersion(rawTg)
+  const fetchedVersions = await dexLoader.fetchTelegramVersions(stopBelow)
+  const tgVersions = dexLoader.buildAvailableTgVersions(releases, fetchedVersions, currentTg)
+  if (tgVersions.length === 0) {
+    showBulletin(t('no_releases'), { icon: inu.icons.animation('info'), duration: 'short' })
+    return
+  }
+  if (tgVersions.includes(currentTg)) {
     tgVersions.splice(tgVersions.indexOf(currentTg), 1)
     tgVersions.unshift(currentTg)
   }
@@ -38,8 +55,12 @@ async function pickReleaseVersion(page: inu.ui.UIPage): Promise<void> {
   if (tgIdx == null) return
 
   const tgVersion = tgVersions[tgIdx]
-  const list = grouped.get(tgVersion) || []
-  const labels = list.map((rel) => (rel.tag_name || '').split('-')[0] || '?')
+  const list = dexLoader.releasesForTgVersion(releases, tgVersion)
+  if (list.length === 0) {
+    showBulletin(t('no_releases'), { icon: inu.icons.animation('info'), duration: 'short' })
+    return
+  }
+  const labels = list.map((rel) => releaseLabel(rel.tag_name || '') || '?')
   if (labels.length > 0 && tgVersion === currentTg) {
     labels[0] = `⭐ ${labels[0]}`
   }

@@ -24,6 +24,71 @@ export interface DevRun {
   head_commit?: { message?: string }
 }
 
+export interface ParsedRelease {
+  tag: string
+  plugin: string
+  min: string
+  max: string
+  range: boolean
+}
+
+const TELEGRAM_CHANNEL_URL = 'https://t.me/s/TAndroidAPK'
+
+export function normalizeTgVersion(value: string): string {
+  const match = String(value || '').match(/\d+(?:\.\d+)+/)
+  return match ? match[0] : String(value || '').trim()
+}
+
+export function parseVersionTuple(value: string): number[] {
+  const match = String(value || '').match(/\d+(?:\.\d+)+/)
+  if (!match) return []
+  return match[0].split('.').map((part) => parseInt(part, 10))
+}
+
+export function compareVersionTuples(a: number[], b: number[]): number {
+  const len = Math.max(a.length, b.length)
+  for (let i = 0; i < len; i++) {
+    const av = a[i] ?? 0
+    const bv = b[i] ?? 0
+    if (av !== bv) return av - bv
+  }
+  return 0
+}
+
+export function parseReleaseTag(tag: string): ParsedRelease | null {
+  let raw = String(tag || '').trim()
+  if (raw.startsWith('v') || raw.startsWith('V')) {
+    raw = raw.slice(1)
+  }
+  let match = raw.match(/^(.+)-(\d+(?:\.\d+)+)-(\d+(?:\.\d+)+)$/)
+  if (match) {
+    return { tag, plugin: match[1], min: match[2], max: match[3], range: true }
+  }
+  match = raw.match(/^(.+)-(\d+(?:\.\d+)+)$/)
+  if (match) {
+    return { tag, plugin: match[1], min: match[2], max: match[2], range: false }
+  }
+  return null
+}
+
+export function releaseMatchesVersion(info: ParsedRelease | null, version: string): boolean {
+  if (!info) return false
+  const vt = parseVersionTuple(version)
+  const min = parseVersionTuple(info.min)
+  const max = parseVersionTuple(info.max)
+  if (vt.length === 0 || min.length === 0 || max.length === 0) return false
+  return compareVersionTuples(min, vt) <= 0 && compareVersionTuples(vt, max) <= 0
+}
+
+export function releaseLabel(tag: string): string {
+  const info = parseReleaseTag(tag)
+  if (!info) return tag || ''
+  if (info.min === info.max) {
+    return `v${info.plugin} (${info.min})`
+  }
+  return `v${info.plugin} (${info.min}-${info.max})`
+}
+
 export class DexLoader {
   private dexLoaded = false
   private loadedVersion: string = '?'
@@ -160,21 +225,91 @@ export class DexLoader {
     }
   }
 
-  groupReleasesByTgVersion(releases: GitHubRelease[]): Map<string, GitHubRelease[]> {
-    const grouped = new Map<string, GitHubRelease[]>()
+  releasesForTgVersion(releases: GitHubRelease[], tgVersion: string): GitHubRelease[] {
+    const matched: Array<{ rel: GitHubRelease; info: ParsedRelease }> = []
     for (const rel of releases) {
-      const tag = rel.tag_name || ''
-      const dash = tag.lastIndexOf('-')
-      if (dash === -1) continue
-      const tgVersion = tag.slice(dash + 1)
-      const list = grouped.get(tgVersion)
-      if (list) {
-        list.push(rel)
-      } else {
-        grouped.set(tgVersion, [rel])
+      const info = parseReleaseTag(rel.tag_name || '')
+      if (releaseMatchesVersion(info, tgVersion) && info) {
+        matched.push({ rel, info })
       }
     }
-    return grouped
+    matched.sort((a, b) =>
+      compareVersionTuples(parseVersionTuple(b.info.plugin), parseVersionTuple(a.info.plugin)),
+    )
+    return matched.map((item) => item.rel)
+  }
+
+  async fetchTelegramVersions(stopBelow?: string, maxPages = 15): Promise<string[]> {
+    const versions = new Set<string>()
+    const stopTuple = stopBelow ? parseVersionTuple(stopBelow) : []
+    let before: number | null = null
+
+    for (let page = 0; page < maxPages; page++) {
+      const url = before != null ? `${TELEGRAM_CHANNEL_URL}?before=${before}` : TELEGRAM_CHANNEL_URL
+      let html = ''
+      try {
+        const res = await fetch(url, {
+          headers: { 'User-Agent': USER_AGENT },
+        })
+        if (!res.ok) break
+        html = await res.text()
+      } catch (e) {
+        console.error(TAG, 'Failed to fetch Telegram versions:', e)
+        break
+      }
+
+      const text = html.replace(/<[^>]+>/g, ' ')
+      const pageVersions = Array.from(text.matchAll(/(\d+\.\d+\.\d+)\s*\(\d+\)/g)).map((m) => m[1])
+      for (const version of pageVersions) {
+        versions.add(version)
+      }
+
+      if (
+        stopTuple.length > 0 &&
+        pageVersions.some((v) => compareVersionTuples(parseVersionTuple(v), stopTuple) <= 0)
+      ) {
+        break
+      }
+
+      const postIds = Array.from(html.matchAll(/data-post="TAndroidAPK\/(\d+)"/g)).map((m) =>
+        parseInt(m[1], 10),
+      )
+      if (postIds.length === 0) break
+      const nextBefore = Math.min(...postIds) - 1
+      if (nextBefore <= 0 || nextBefore === before) break
+      before = nextBefore
+    }
+
+    return Array.from(versions).sort((a, b) =>
+      compareVersionTuples(parseVersionTuple(b), parseVersionTuple(a)),
+    )
+  }
+
+  buildAvailableTgVersions(
+    releases: GitHubRelease[],
+    fetchedVersions: string[],
+    currentTg: string,
+  ): string[] {
+    const infos: ParsedRelease[] = []
+    for (const rel of releases) {
+      const info = parseReleaseTag(rel.tag_name || '')
+      if (info) infos.push(info)
+    }
+    if (infos.length === 0) return []
+
+    const candidates = new Set<string>(fetchedVersions)
+    for (const info of infos) {
+      candidates.add(info.min)
+      candidates.add(info.max)
+    }
+    const normalizedCurrent = normalizeTgVersion(currentTg)
+    if (normalizedCurrent) {
+      candidates.add(normalizedCurrent)
+    }
+
+    return Array.from(candidates)
+      .filter((version) => infos.some((info) => releaseMatchesVersion(info, version)))
+      .sort((a, b) => compareVersionTuples(parseVersionTuple(b), parseVersionTuple(a)))
   }
 
   async downloadRelease(targetRelease: GitHubRelease): Promise<boolean> {
@@ -236,13 +371,14 @@ export class DexLoader {
   findTargetRelease(releases: GitHubRelease[]): GitHubRelease | null {
     const currentTg = this.getTelegramVersion().trim()
     for (const candidate of this.versionCandidates(currentTg)) {
-      const suffix = `-${candidate}`
-      const match = releases.find((r) => (r.tag_name || '').endsWith(suffix))
+      const match = releases.find((r) =>
+        releaseMatchesVersion(parseReleaseTag(r.tag_name || ''), candidate),
+      )
       if (match) {
         return match
       }
     }
-    return releases.length > 0 ? releases[0] : null
+    return null
   }
 
   needsUpdate(remoteVersion: string): boolean {
@@ -250,6 +386,18 @@ export class DexLoader {
     console.log(TAG, `Remote version: ${remoteVersion}, cached: ${cached}`)
     if (!cached || cached === '0') {
       return true
+    }
+    if (configManager.channel === 'release') {
+      const remoteInfo = parseReleaseTag(remoteVersion)
+      const cachedInfo = parseReleaseTag(String(cached))
+      if (
+        remoteInfo &&
+        cachedInfo &&
+        remoteInfo.plugin === cachedInfo.plugin &&
+        remoteInfo.min === cachedInfo.min
+      ) {
+        return false
+      }
     }
     return String(remoteVersion).trim() !== String(cached).trim()
   }
