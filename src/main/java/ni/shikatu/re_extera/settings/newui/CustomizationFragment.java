@@ -398,7 +398,14 @@ public class CustomizationFragment extends BasePreferencesActivityExtended {
     }
 
     private FrameLayout previewView() {
-        FrameLayout frameLayout = new FrameLayout(getContext());
+        FrameLayout frameLayout = new FrameLayout(getContext()) {
+            @Override
+            protected int getSuggestedMinimumHeight() {
+                // Wallpaper drawables may report a large minimum height (screen/bitmap size),
+                // which would stretch a WRAP_CONTENT preview container.
+                return 0;
+            }
+        };
         
         ChatMessageCell chatMessageCell = new ChatMessageCell(getContext(), UserConfig.selectedAccount);
         
