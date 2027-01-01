@@ -49,7 +49,7 @@ jobs:
         # buildDex only compiles classes, so native submodules are not needed.
         git submodule update --init --depth=1 libs/exteraGram
         git -C libs/exteraGram submodule update --init --depth=1 \
-          TMessagesProj/lib/jlatexmath \
+          TMessagesProj_Modules/jlatexmath \
           TMessagesProj_Modules/media
 
     - name: Get exteraGram NDK version
@@ -153,9 +153,14 @@ jobs:
       run: |
         TAG_NAME=${GITHUB_REF#refs/tags/}
         WITHOUT_V=${TAG_NAME#v}
-        if [[ "$WITHOUT_V" == *-* ]]; then
-          PLUGIN_VER=${WITHOUT_V%-*}
-          TG_VER=${WITHOUT_V##*-}
+        if [[ "$WITHOUT_V" =~ ^(.+)-([0-9]+(\.[0-9]+)+)-([0-9]+(\.[0-9]+)+)$ ]]; then
+          PLUGIN_VER=${BASH_REMATCH[1]}
+          MIN_VER=${BASH_REMATCH[2]}
+          MAX_VER=${BASH_REMATCH[4]}
+          echo "release_name=v$PLUGIN_VER for $MIN_VER-$MAX_VER" >> $GITHUB_OUTPUT
+        elif [[ "$WITHOUT_V" =~ ^(.+)-([0-9]+(\.[0-9]+)+)$ ]]; then
+          PLUGIN_VER=${BASH_REMATCH[1]}
+          TG_VER=${BASH_REMATCH[2]}
           echo "release_name=v$PLUGIN_VER for $TG_VER" >> $GITHUB_OUTPUT
         else
           echo "release_name=v$WITHOUT_V" >> $GITHUB_OUTPUT
