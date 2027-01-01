@@ -16,6 +16,7 @@ import ni.shikatu.re_extera.utils.ShadowbanCache;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.tgnet.TLRPC;
+import ni.shikatu.re_extera.utils.TlCompat;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BottomSheet;
@@ -94,8 +95,8 @@ public class ShadowbanFragment extends BasePreferencesActivity {
         ProfileSearchCell cell = new ProfileSearchCell(context);
         long userId = entry.userId;
         String statusText = buildStatusText(entry);
-        TLRPC.User user = MessagesController.getInstance(this.currentAccount).getUser(Long.valueOf(userId));
-        cell.setData(user, (TLRPC.EncryptedChat) null, (CharSequence) null, statusText, false, false);
+        Object user = TlCompat.getUser(this.currentAccount, userId);
+        TlCompat.call(cell, "setData", user, null, null, statusText, Boolean.FALSE, Boolean.FALSE);
         cell.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         cell.setOnClickListener(new View.OnClickListener() { 
             @Override // android.view.View.OnClickListener
@@ -121,9 +122,9 @@ public class ShadowbanFragment extends BasePreferencesActivity {
 
     private void showOptionsMenu(final ShadowbanEntry entry, final int position) {
         String userName;
-        TLRPC.User user = MessagesController.getInstance(this.currentAccount).getUser(Long.valueOf(entry.userId));
+        Object user = TlCompat.getUser(this.currentAccount, entry.userId);
         if (user != null) {
-            userName = user.first_name + (user.last_name != null ? " " + user.last_name : "");
+            String fn = TlCompat.s(user, "first_name"); String ln = TlCompat.s(user, "last_name"); userName = fn + (ln != null ? " " + ln : "");
         } else {
             userName = Localization.UNKNOWN_DIALOG;
         }

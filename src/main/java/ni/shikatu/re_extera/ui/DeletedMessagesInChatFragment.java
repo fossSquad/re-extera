@@ -42,6 +42,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import ni.shikatu.re_extera.utils.TlCompat;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BackDrawable;
@@ -59,7 +60,6 @@ import org.telegram.ui.Components.EmbedBottomSheet;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.SizeNotifierFrameLayout;
-import org.telegram.ui.Components.StickersAlert;
 import org.telegram.ui.LocationActivity;
 import org.telegram.ui.PhotoViewer;
 import org.telegram.ui.PinchToZoomHelper;
@@ -72,8 +72,8 @@ public class DeletedMessagesInChatFragment extends BaseFragment implements ChatM
     private LinearLayoutManager chatLayoutManager;
     private RecyclerListView chatListView;
     private SizeNotifierFrameLayout contentView;
-    private TLRPC.Chat currentChat;
-    private TLRPC.User currentUser;
+    private Object currentChat;
+    private Object currentUser;
     private long did;
     private TextView emptyView;
     private boolean loadingMessages;
@@ -352,10 +352,10 @@ public class DeletedMessagesInChatFragment extends BaseFragment implements ChatM
 
     private void resolveDialogPeer() {
         if (this.did > 0) {
-            this.currentUser = getMessagesController().getUser(Long.valueOf(this.did));
+            this.currentUser = TlCompat.getUser(getCurrentAccount(), this.did);
             this.currentChat = null;
         } else if (this.did < 0) {
-            this.currentChat = getMessagesController().getChat(Long.valueOf(-this.did));
+            this.currentChat = TlCompat.getChat(getCurrentAccount(), -this.did);
             this.currentUser = null;
         } else {
             this.currentChat = null;
@@ -402,11 +402,11 @@ public class DeletedMessagesInChatFragment extends BaseFragment implements ChatM
             return;
         }
         if (this.currentChat != null) {
-            this.avatarContainer.setTitle(this.currentChat.title);
-            this.avatarContainer.setChatAvatar(this.currentChat);
+            this.avatarContainer.setTitle(TlCompat.s(this.currentChat, "title"));
+            TlCompat.call(this.avatarContainer, "setChatAvatar", this.currentChat);
         } else if (this.currentUser != null) {
-            this.avatarContainer.setTitle(ContactsController.formatName(this.currentUser.first_name, this.currentUser.last_name));
-            this.avatarContainer.setUserAvatar(this.currentUser);
+            this.avatarContainer.setTitle(ContactsController.formatName(TlCompat.s(this.currentUser, "first_name"), TlCompat.s(this.currentUser, "last_name")));
+            TlCompat.call(this.avatarContainer, "setUserAvatar", this.currentUser);
         } else {
             this.avatarContainer.setTitle(Localization.DELETED_MESSAGES_TITLE);
         }
@@ -550,7 +550,7 @@ public class DeletedMessagesInChatFragment extends BaseFragment implements ChatM
     public void didPressExtendedMediaPreview(ChatMessageCell cell, org.telegram.tgnet.tl.TL_keyboard.KeyboardInlineButton button) {
     }
 
-    public void didPressUserStatus(ChatMessageCell cell, TLRPC.User user, TLRPC.Document document, String giftSlug) {
+    public void didPressUserStatus(ChatMessageCell cell, Object user, TLRPC.Document document, String giftSlug) {
     }
 
     public void videoTimerReached() {
@@ -560,19 +560,19 @@ public class DeletedMessagesInChatFragment extends BaseFragment implements ChatM
         return true;
     }
 
-    public void didPressUserAvatar(ChatMessageCell cell, TLRPC.User user, float touchX, float touchY, boolean asForward) {
+    public void didPressUserAvatar(ChatMessageCell cell, Object user, float touchX, float touchY, boolean asForward) {
         if (user != null) {
-            openProfile(user.id);
+            openProfile(TlCompat.l(user, "id"));
         }
     }
 
-    public void didPressChannelAvatar(ChatMessageCell cell, TLRPC.Chat chat, int postId, float touchX, float touchY, boolean asForward) {
+    public void didPressChannelAvatar(ChatMessageCell cell, Object chat, int postId, float touchX, float touchY, boolean asForward) {
         if (chat != null) {
-            openProfile(-chat.id);
+            openProfile(-TlCompat.l(chat, "id"));
         }
     }
 
-    public boolean didLongPressUserAvatar(ChatMessageCell cell, TLRPC.User user, float touchX, float touchY) {
+    public boolean didLongPressUserAvatar(ChatMessageCell cell, Object user, float touchX, float touchY) {
         return false;
     }
 
@@ -588,7 +588,7 @@ public class DeletedMessagesInChatFragment extends BaseFragment implements ChatM
     public void didPressBoostCounter(ChatMessageCell cell) {
     }
 
-    public boolean didLongPressChannelAvatar(ChatMessageCell cell, TLRPC.Chat chat, int postId, float touchX, float touchY) {
+    public boolean didLongPressChannelAvatar(ChatMessageCell cell, Object chat, int postId, float touchX, float touchY) {
         return false;
     }
 
@@ -646,7 +646,7 @@ public class DeletedMessagesInChatFragment extends BaseFragment implements ChatM
         return true;
     }
 
-    public void didPressWebPage(ChatMessageCell cell, TLRPC.WebPage webpage, String url, boolean safe) {
+    public void didPressWebPage(ChatMessageCell cell, Object webpage, String url, boolean safe) {
     }
 
     public void didLongPress(ChatMessageCell cell, float x, float y) {
@@ -657,7 +657,7 @@ public class DeletedMessagesInChatFragment extends BaseFragment implements ChatM
         RestrictedMessageUtils.createMenu(this, cell, cell.getMessageObject());
     }
 
-    public void didPressGroupImage(ChatMessageCell cell, ImageReceiver imageReceiver, TLRPC.MessageExtendedMedia media, float x, float y) {
+    public void didPressGroupImage(ChatMessageCell cell, ImageReceiver imageReceiver, Object media, float x, float y) {
     }
 
     public void didPressSideButton(ChatMessageCell cell) {
@@ -702,11 +702,11 @@ public class DeletedMessagesInChatFragment extends BaseFragment implements ChatM
     public void didPressVoteButtons(ChatMessageCell cell, ArrayList<TLRPC.PollAnswer> buttons, int showCount, int x, int y) {
     }
 
-    public boolean didPressToDoButton(ChatMessageCell cell, TLRPC.TodoItem task, boolean enable) {
+    public boolean didPressToDoButton(ChatMessageCell cell, Object task, boolean enable) {
         return false;
     }
 
-    public boolean didLongPressToDoButton(ChatMessageCell cell, TLRPC.TodoItem task) {
+    public boolean didLongPressToDoButton(ChatMessageCell cell, Object task) {
         return false;
     }
 
@@ -730,8 +730,12 @@ public class DeletedMessagesInChatFragment extends BaseFragment implements ChatM
         Theme.ThemeInfo themeInfo;
         MessageObject message = cell.getMessageObject();
         if (message != null && getParentActivity() != null) {
-            if (message.getInputStickerSet() != null) {
-                showDialog(new StickersAlert(getParentActivity(), this, message.getInputStickerSet(), (TLRPC.TL_messages_stickerSet) null, (StickersAlert.StickersAlertDelegate) null, false));
+            Object stickerSet = TlCompat.call(message, "getInputStickerSet");
+            if (stickerSet != null) {
+                Object alert = TlCompat.construct("org.telegram.ui.Components.StickersAlert", getParentActivity(), this, stickerSet, null, null, false);
+                if (alert instanceof android.app.Dialog) {
+                    showDialog((android.app.Dialog) alert);
+                }
                 return;
             }
             if (message.isVideo() || message.type == 1 || ((message.type == 0 && !message.isWebpageDocument()) || message.isGif())) {
@@ -807,15 +811,17 @@ public class DeletedMessagesInChatFragment extends BaseFragment implements ChatM
             return;
         }
         if (type == 0) {
-            if (messageObject.messageOwner.media != null && messageObject.messageOwner.media.webpage != null && messageObject.messageOwner.media.webpage.cached_page != null) {
+            Object webPage = messageObject.messageOwner.media != null ? TlCompat.field(messageObject.messageOwner.media, "webpage") : null;
+            if (webPage != null && TlCompat.field(webPage, "cached_page") != null) {
                 ArticleViewer.getInstance().setParentActivity(getParentActivity(), this);
                 ArticleViewer.getInstance().open(messageObject);
                 return;
             }
             return;
         }
-        if (messageObject.messageOwner.media != null && messageObject.messageOwner.media.webpage != null) {
-            Browser.openUrl(getParentActivity(), messageObject.messageOwner.media.webpage.url);
+        Object webPage = messageObject.messageOwner.media != null ? TlCompat.field(messageObject.messageOwner.media, "webpage") : null;
+        if (webPage != null) {
+            Browser.openUrl(getParentActivity(), TlCompat.s(webPage, "url"));
         }
     }
 
@@ -944,15 +950,15 @@ public class DeletedMessagesInChatFragment extends BaseFragment implements ChatM
         private static final int VIEW_TYPE_MESSAGE = 0;
         private final Context context;
         private final int currentAccount;
-        private final TLRPC.Chat currentChat;
-        private final TLRPC.User currentUser;
+        private final Object currentChat;
+        private final Object currentUser;
         private final ChatMessageCell.ChatMessageCellDelegate delegate;
         private int loadGeneration;
         private final Theme.ResourcesProvider resourcesProvider;
         private final ArrayList<MessageObject> items = new ArrayList<>();
         private final ArrayList<MessageObject> rows = new ArrayList<>();
 
-        DeletedAdapter(Context context, ChatMessageCell.ChatMessageCellDelegate delegate, TLRPC.Chat currentChat, TLRPC.User currentUser, Theme.ResourcesProvider resourcesProvider, int currentAccount) {
+        DeletedAdapter(Context context, ChatMessageCell.ChatMessageCellDelegate delegate, Object currentChat, Object currentUser, Theme.ResourcesProvider resourcesProvider, int currentAccount) {
             this.context = context;
             this.delegate = delegate;
             this.currentChat = currentChat;
@@ -1061,7 +1067,7 @@ public class DeletedMessagesInChatFragment extends BaseFragment implements ChatM
             dateMsg.date = date;
             MessageObject dateObject = new MessageObject(this.currentAccount, dateMsg, false, false);
             dateObject.type = 10;
-            dateObject.contentType = 1;
+            TlCompat.setActionContentType(dateObject);
             dateObject.isDateObject = true;
             return dateObject;
         }

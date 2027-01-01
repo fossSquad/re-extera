@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import ni.shikatu.re_extera.hooks.chatmessagecell.MeasureTime;
 import ni.shikatu.re_extera.localization.Localization;
 import ni.shikatu.re_extera.settings.Settings;
+import ni.shikatu.re_extera.utils.TlCompat;
 import ni.shikatu.re_extera.utils.UItemUtils;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.MessageObject;
@@ -405,9 +406,9 @@ public class CustomizationFragment extends BasePreferencesActivityExtended {
         replyMsg.message = "are you using re:extera?";
         replyMsg.out = true;
         replyMsg.id = 2;
-        TLRPC.TL_peerUser replyFromUser = new TLRPC.TL_peerUser();
-        replyFromUser.user_id = UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId();
-        replyMsg.from_id = replyFromUser;
+        Object replyFromUser = TlCompat.create("TLGen_Peer_peerUser");
+        TlCompat.set(replyFromUser, "user_id", Long.valueOf(UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId()));
+        TlCompat.set(replyMsg, "from_id", replyFromUser);
         MessageObject replyMessageObject = new MessageObject(UserConfig.selectedAccount, replyMsg, true, false);
         
         TLRPC.TL_message msg = new TLRPC.TL_message();
@@ -416,9 +417,9 @@ public class CustomizationFragment extends BasePreferencesActivityExtended {
         msg.dialog_id = -999999999L;
         msg.flags = 259 | 8;
         
-        TLRPC.TL_peerUser fromUser = new TLRPC.TL_peerUser();
-        fromUser.user_id = 123456789L;
-        msg.from_id = fromUser;
+        Object fromUser = TlCompat.create("TLGen_Peer_peerUser");
+        TlCompat.set(fromUser, "user_id", Long.valueOf(123456789L));
+        TlCompat.set(msg, "from_id", fromUser);
         
         msg.id = 1;
         msg.media = new TLRPC.TL_messageMediaEmpty();
@@ -428,9 +429,9 @@ public class CustomizationFragment extends BasePreferencesActivityExtended {
         replyHeader.reply_to_msg_id = 2;
         msg.reply_to = replyHeader;
         
-        TLRPC.TL_peerUser peerUser = new TLRPC.TL_peerUser();
-        peerUser.user_id = -999999999L;
-        msg.peer_id = peerUser;
+        Object peerUser = TlCompat.create("TLGen_Peer_peerUser");
+        TlCompat.set(peerUser, "user_id", Long.valueOf(-999999999L));
+        TlCompat.set(msg, "peer_id", peerUser);
         
         MessageObject messageObject = new MessageObject(UserConfig.selectedAccount, msg, true, false);
         messageObject.deleted = true;

@@ -17,7 +17,7 @@ import org.telegram.messenger.DialogObject;
 import org.telegram.messenger.MessagesStorage;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
-import org.telegram.tgnet.TLRPC;
+import ni.shikatu.re_extera.utils.TlCompat;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
@@ -116,9 +116,9 @@ public class FilterExclusionsFragment extends BasePreferencesActivity {
         ProfileSearchCell cell = new ProfileSearchCell(context);
         long dialogId = exclusion.dialogId;
         if (DialogObject.isUserDialog(dialogId)) {
-            cell.setData(MessagesController.getInstance(currentAccount).getUser(dialogId), null, null, Localization.NEVER + Localization.NOT + Localization.FILTERS, false, false);
+            TlCompat.call(cell, "setData", TlCompat.getUser(currentAccount, dialogId), null, null, Localization.NEVER + Localization.NOT + Localization.FILTERS, Boolean.FALSE, Boolean.FALSE);
         } else {
-            cell.setData(MessagesController.getInstance(currentAccount).getChat(-dialogId), null, null, Localization.NEVER + Localization.NOT + Localization.FILTERS, false, false);
+            TlCompat.call(cell, "setData", TlCompat.getChat(currentAccount, -dialogId), null, null, Localization.NEVER + Localization.NOT + Localization.FILTERS, Boolean.FALSE, Boolean.FALSE);
         }
         cell.setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         cell.setBackground(Theme.getSelectorDrawable(true));
@@ -155,14 +155,14 @@ public class FilterExclusionsFragment extends BasePreferencesActivity {
 
     private String getDialogName(long dialogId) {
         if (DialogObject.isUserDialog(dialogId)) {
-            TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(dialogId);
+            Object user = TlCompat.getUser(currentAccount, dialogId);
             if (user != null) {
-                return user.first_name + (user.last_name != null ? " " + user.last_name : "");
+                String fn = TlCompat.s(user, "first_name"); String ln = TlCompat.s(user, "last_name"); return fn + (ln != null ? " " + ln : "");
             }
         } else {
-            TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialogId);
+            Object chat = TlCompat.getChat(currentAccount, -dialogId);
             if (chat != null) {
-                return chat.title;
+                return TlCompat.s(chat, "title");
             }
         }
         return Localization.UNKNOWN_DIALOG;
