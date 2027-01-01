@@ -1,44 +1,97 @@
 package ni.shikatu.re_extera;
 
-import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-import org.telegram.tgnet.TLRPC;
-import org.telegram.tgnet.tl.TL_forum;
-import org.telegram.tgnet.tl.TL_phone;
-import org.telegram.tgnet.tl.TL_stories;
+import ni.shikatu.re_extera.utils.TlCompat;
 
 public final class Defaults {
     public static final int ALWAYS = 1;
     public static final int GLOBAL_VALUE = 0;
     public static final int NEVER = -1;
-    public static final List<Class<?>> readingRequests = java.util.Arrays.asList(TLRPC.TL_messages_readHistory.class, TLRPC.TL_messages_readEncryptedHistory.class, TLRPC.TL_messages_readDiscussion.class, TLRPC.TL_channels_readHistory.class, TLRPC.TL_messages_markDialogUnread.class, TLRPC.TL_messages_readMessageContents.class, TLRPC.TL_channels_readMessageContents.class, TLRPC.TL_messages_readReactions.class);
-    public static final List<Class<?>> typingRequests = java.util.Arrays.asList(TLRPC.TL_messages_setTyping.class, TLRPC.TL_messages_setEncryptedTyping.class);
-    public static final List<Class<?>> storiesRequests = java.util.Arrays.asList(TL_stories.TL_stories_readStories.class, TL_stories.TL_stories_incrementStoryViews.class);
-    public static final List<Class<?>> sendMessageRequests = java.util.Arrays.asList(TLRPC.TL_messages_sendMessage.class, TLRPC.TL_messages_sendMedia.class, TLRPC.TL_messages_sendMultiMedia.class, TLRPC.TL_messages_sendInlineBotResult.class, TLRPC.TL_messages_sendEncrypted.class, TLRPC.TL_messages_sendEncryptedFile.class, TLRPC.TL_messages_sendEncryptedMultiMedia.class, TLRPC.TL_messages_sendEncryptedService.class, TLRPC.TL_messages_sendReaction.class);
-    public static final List<Class<?>> onlineRequests = combineOnline();
+
+    private static final List<String> READING_TYPES = Arrays.asList(
+            "TLMethod_messages_readHistory",
+            "TLMethod_messages_readEncryptedHistory",
+            "TLMethod_messages_readDiscussion",
+            "TLMethod_channels_readHistory",
+            "TLMethod_messages_markDialogUnread",
+            "TLMethod_messages_readMessageContents",
+            "TLMethod_channels_readMessageContents",
+            "TLMethod_messages_readReactions",
+            "TLMethod_messages_readMentions",
+            "TLMethod_messages_readPollVotes");
+
+    private static final List<String> TYPING_TYPES = Arrays.asList(
+            "TLMethod_messages_setTyping",
+            "TLMethod_messages_setEncryptedTyping");
+
+    private static final List<String> STORIES_TYPES = Arrays.asList(
+            "TLMethod_stories_readStories",
+            "TLMethod_stories_incrementStoryViews");
+
+    private static final List<String> SEND_MESSAGE_TYPES = Arrays.asList(
+            "TL_messages_sendMessage", "TL_messages_sendMedia", "TLMethod_messages_sendMultiMedia",
+            "TLMethod_messages_sendInlineBotResult", "TLMethod_messages_sendEncrypted",
+            "TLMethod_messages_sendEncryptedFile", "TL_messages_sendEncryptedMultiMedia",
+            "TLMethod_messages_sendEncryptedService", "TLMethod_messages_sendReaction");
+
+    private static final List<String> ONLINE_TYPES;
+
+    static {
+        java.util.ArrayList<String> list = new java.util.ArrayList<>();
+        list.addAll(SEND_MESSAGE_TYPES);
+        list.addAll(READING_TYPES);
+        list.addAll(TYPING_TYPES);
+        list.addAll(STORIES_TYPES);
+        list.addAll(Arrays.asList(
+                "TLMethod_messages_editMessage",
+                "TLMethod_messages_createChat",
+                "TLMethod_channels_createChannel",
+                "TLMethod_messages_createForumTopic",
+                "TLMethod_channels_leaveChannel",
+                "TLMethod_messages_deleteTopicHistory",
+                "TLMethod_messages_editForumTopic",
+                "TLMethod_messages_updatePinnedMessage",
+                "TLMethod_stories_sendStory",
+                "TLMethod_phone_requestCall",
+                "TLMethod_phone_acceptCall",
+                "TLMethod_phone_confirmCall"));
+        ONLINE_TYPES = Collections.unmodifiableList(list);
+    }
 
     private Defaults() {
     }
 
-    private static List<Class<?>> combineOnline() {
-        ArrayList<Class<?>> list = new ArrayList<>();
-        list.addAll(sendMessageRequests);
-        list.addAll(readingRequests);
-        list.addAll(typingRequests);
-        list.addAll(storiesRequests);
-        list.add(TLRPC.TL_messages_editMessage.class);
-        list.add(TLRPC.TL_messages_createChat.class);
-        list.add(TLRPC.TL_channels_createChannel.class);
-        list.add(TL_forum.TL_messages_createForumTopic.class);
-        list.add(TLRPC.TL_channels_leaveChannel.class);
-        list.add(TL_forum.TL_messages_deleteTopicHistory.class);
-        list.add(TL_forum.TL_messages_editForumTopic.class);
-        list.add(TLRPC.TL_messages_updatePinnedMessage.class);
-        list.add(TL_stories.TL_stories_sendStory.class);
-        list.add(TL_phone.requestCall.class);
-        list.add(TL_phone.acceptCall.class);
-        list.add(TL_phone.confirmCall.class);
-        return Collections.unmodifiableList(list);
+    private static boolean isOneOf(Object request, List<String> types) {
+        if (request == null) {
+            return false;
+        }
+        for (String type : types) {
+            if (TlCompat.is(request, type)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static boolean isReadingRequest(Object request) {
+        return isOneOf(request, READING_TYPES);
+    }
+
+    public static boolean isTypingRequest(Object request) {
+        return isOneOf(request, TYPING_TYPES);
+    }
+
+    public static boolean isStoriesRequest(Object request) {
+        return isOneOf(request, STORIES_TYPES);
+    }
+
+    public static boolean isSendMessageRequest(Object request) {
+        return isOneOf(request, SEND_MESSAGE_TYPES);
+    }
+
+    public static boolean isOnlineRequest(Object request) {
+        return isOneOf(request, ONLINE_TYPES);
     }
 }

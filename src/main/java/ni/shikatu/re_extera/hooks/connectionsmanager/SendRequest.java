@@ -10,20 +10,23 @@ import ni.shikatu.re_extera.utils.CompatQueues;
 import ni.shikatu.re_extera.utils.InternalUtils;
 import ni.shikatu.re_extera.utils.MessageUtils;
 import ni.shikatu.re_extera.utils.ServerReadTracker;
+import ni.shikatu.re_extera.utils.TlCompat;
 import ni.shikatu.re_extera.hooks.userconfig.isPremium;
+import org.telegram.messenger.ChatObject;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.RequestDelegate;
+import org.telegram.tgnet.RequestDelegateTimestamp;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
 
 public class SendRequest extends XC_MethodHook {
-    private static final TL_account.updateStatus OFFLINE_STATUS = new TL_account.updateStatus();
+    private static final Object OFFLINE_STATUS = TlCompat.create("TLMethod_account_updateStatus");
     private static volatile int currentReadingStatus;
     private static volatile int currentTypingStatus;
 
     static {
-        OFFLINE_STATUS.offline = true;
+        TlCompat.set(OFFLINE_STATUS, "offline", Boolean.TRUE);
     }
 
     public static void notifyDialogIdChanged(long dialogId) {
@@ -41,37 +44,36 @@ public class SendRequest extends XC_MethodHook {
                 return;
             }
             int currentAccount = AccountUtils.getCurrentAccount(param.thisObject);
-            org.telegram.tgnet.TLObject request = (org.telegram.tgnet.TLObject) param.args[0];
+            TLObject request = (TLObject) param.args[0];
             if (Main.ignoredRequests.remove(request)) {
                 return;
             }
-            if (request instanceof TL_account.updateStatus) {
-                TL_account.updateStatus statusUpdate = (TL_account.updateStatus) request;
+            if (TlCompat.is(request, "TLMethod_account_updateStatus")) {
                 if (Settings.getHideOnlineWithGhost()) {
-                    statusUpdate.offline = true;
+                    TlCompat.set(request, "offline", Boolean.TRUE);
                 }
             }
-            if (request instanceof TL_account.updateEmojiStatus && isPremium.isEnabledForAccount(currentAccount)) {
-                handleLocalEmojiStatus(param, currentAccount, (TL_account.updateEmojiStatus) request);
+            if (TlCompat.is(request, "TLMethod_account_updateEmojiStatus") && isPremium.isEnabledForAccount(currentAccount)) {
+                handleLocalEmojiStatus(param, currentAccount, request);
+                return;
+            }
+            if (Defaults.isReadingRequest(request)) {
+                applyReadingPolicy(param, currentAccount, request);
                 return;
             }
             if (Settings.getReadOnInteract() && isInteractionRequest(request)) {
                 dispatchReadOnInteract(currentAccount, request);
                 return;
             }
-            if (Defaults.readingRequests.contains(request.getClass())) {
-                applyReadingPolicy(param, currentAccount, request);
-                return;
-            }
-            if (Defaults.typingRequests.contains(request.getClass())) {
+            if (Defaults.isTypingRequest(request)) {
                 applyTypingPolicy(param, currentAccount, request);
-            } else if (Defaults.storiesRequests.contains(request.getClass()) && (Settings.getNoReadStoriesWithGhost() || ni.shikatu.re_extera.hooks.storyviewer.StoryViewerHook.isStoryGhostSession())) {
+            } else if (Defaults.isStoriesRequest(request) && (Settings.getNoReadStoriesWithGhost() || ni.shikatu.re_extera.hooks.storyviewer.StoryViewerHook.isStoryGhostSession())) {
                 RequestDelegate onCompleteOrig = param.args.length > 1 && param.args[1] instanceof RequestDelegate ? (RequestDelegate) param.args[1] : null;
                 if (onCompleteOrig != null) {
                     try {
                         CompatQueues.postStage(() -> {
                             try {
-                                onCompleteOrig.run(new TLRPC.TL_boolTrue(), null);
+                                onCompleteOrig.run(TlCompat.boolTrue(), null);
                             } catch (Exception ignored) {}
                         });
                     } catch (Throwable ignored) {}
@@ -83,15 +85,15 @@ public class SendRequest extends XC_MethodHook {
         }
     }
 
-    private static void handleLocalEmojiStatus(XC_MethodHook.MethodHookParam param, int account, TL_account.updateEmojiStatus request) {
-        isPremium.cacheEmojiStatus(account, request.emoji_status);
+    private static void handleLocalEmojiStatus(XC_MethodHook.MethodHookParam param, int account, TLObject request) {
+        isPremium.cacheEmojiStatus(account, TlCompat.field(request, "emoji_status"));
         isPremium.refresh(account);
         RequestDelegate delegate = param.args.length > 1 && param.args[1] instanceof RequestDelegate ? (RequestDelegate) param.args[1] : null;
         if (delegate != null) {
             try {
                 CompatQueues.postStage(() -> {
                     try {
-                        delegate.run(new TLRPC.TL_boolTrue(), null);
+                        delegate.run(TlCompat.boolTrue(), null);
                     } catch (Throwable ignored) {
                     }
                 });
@@ -107,14 +109,16 @@ public class SendRequest extends XC_MethodHook {
                 TLObject request = (TLObject) param.args[0];
                 if (isMessageSendRequest(request)) {
                     int currentAccount = AccountUtils.getCurrentAccount(param.thisObject);
-                    TL_account.updateStatus offlineReq = new TL_account.updateStatus();
-                    offlineReq.offline = true;
+                    Object offlineReq = TlCompat.create("TLMethod_account_updateStatus");
+                    TlCompat.set(offlineReq, "offline", Boolean.TRUE);
                     try {
                         CompatQueues.postGlobal(() -> {
-                            ConnectionsManager.getInstance(currentAccount).sendRequest(offlineReq, (tLObject, tL_error) -> {});
+                            Object cm = ConnectionsManager.getInstance(currentAccount);
+                            TlCompat.call(cm, "sendRequest", offlineReq, (RequestDelegate) (o, e) -> {});
                         }, 1000);
                     } catch (Throwable t) {
-                        ConnectionsManager.getInstance(currentAccount).sendRequest(offlineReq, (tLObject, tL_error) -> {});
+                        Object cm = ConnectionsManager.getInstance(currentAccount);
+                        TlCompat.call(cm, "sendRequest", offlineReq, (RequestDelegate) (o, e) -> {});
                     }
                 }
             }
@@ -124,34 +128,34 @@ public class SendRequest extends XC_MethodHook {
     }
 
     private static boolean isMessageSendRequest(TLObject object) {
-        return (object instanceof TLRPC.TL_messages_sendMessage) ||
-               (object instanceof TLRPC.TL_messages_sendMedia) ||
-               (object instanceof TLRPC.TL_messages_sendMultiMedia) ||
-               (object instanceof TLRPC.TL_messages_sendInlineBotResult) ||
-               (object instanceof TLRPC.TL_messages_sendReaction) ||
-               (object instanceof TLRPC.TL_messages_editMessage);
+        return TlCompat.is(object, "TL_messages_sendMessage")
+                || TlCompat.is(object, "TL_messages_sendMedia")
+                || TlCompat.is(object, "TLMethod_messages_sendMultiMedia")
+                || TlCompat.is(object, "TLMethod_messages_sendInlineBotResult")
+                || TlCompat.is(object, "TLMethod_messages_sendReaction")
+                || TlCompat.is(object, "TLMethod_messages_editMessage");
     }
 
     private static boolean isInteractionRequest(TLObject update) {
-        return (update instanceof TLRPC.TL_messages_sendReaction) || (update instanceof TLRPC.TL_messages_sendVote) || (update instanceof TLRPC.TL_messages_readMentions) || (update instanceof TLRPC.TL_messages_sendMessage) || (update instanceof TLRPC.TL_messages_forwardMessages);
+        return TlCompat.is(update, "TLMethod_messages_sendReaction")
+                || TlCompat.is(update, "TLMethod_messages_sendVote")
+                || TlCompat.is(update, "TLMethod_messages_readMentions")
+                || TlCompat.is(update, "TL_messages_sendMessage")
+                || TlCompat.is(update, "TLMethod_messages_forwardMessages");
     }
 
     private static void dispatchReadOnInteract(int currentAccount, TLObject update) {
         Main.log("SendRequest: read-on-interact dispatched for %s", update.getClass().getSimpleName());
-        if (update instanceof TLRPC.TL_messages_sendReaction) {
-            TLRPC.TL_messages_sendReaction r = (TLRPC.TL_messages_sendReaction) update;
-            InternalUtils.sendReadMessage(currentAccount, r.peer, r.msg_id, false);
+        if (TlCompat.is(update, "TLMethod_messages_sendReaction")) {
+            InternalUtils.sendReadMessage(currentAccount, TlCompat.field(update, "peer"), TlCompat.i(update, "msg_id"), false);
             return;
         }
-        if (update instanceof TLRPC.TL_messages_sendVote) {
-            TLRPC.TL_messages_sendVote v = (TLRPC.TL_messages_sendVote) update;
-            InternalUtils.sendReadMessage(currentAccount, v.peer, v.msg_id, false);
-        } else if (update instanceof TLRPC.TL_messages_sendMessage) {
-            TLRPC.TL_messages_sendMessage m = (TLRPC.TL_messages_sendMessage) update;
-            InternalUtils.sendReadMessage(currentAccount, m.peer, 0, false);
-        } else if (update instanceof TLRPC.TL_messages_forwardMessages) {
-            TLRPC.TL_messages_forwardMessages f = (TLRPC.TL_messages_forwardMessages) update;
-            InternalUtils.sendReadMessage(currentAccount, f.to_peer, 0, false);
+        if (TlCompat.is(update, "TLMethod_messages_sendVote")) {
+            InternalUtils.sendReadMessage(currentAccount, TlCompat.field(update, "peer"), TlCompat.i(update, "msg_id"), false);
+        } else if (TlCompat.is(update, "TL_messages_sendMessage")) {
+            InternalUtils.sendReadMessage(currentAccount, TlCompat.field(update, "peer"), 0, false);
+        } else if (TlCompat.is(update, "TLMethod_messages_forwardMessages")) {
+            InternalUtils.sendReadMessage(currentAccount, TlCompat.field(update, "to_peer"), 0, false);
         }
     }
 
@@ -160,10 +164,10 @@ public class SendRequest extends XC_MethodHook {
         if (dialogId > 0) {
             return Settings.getGhostExcludePMs();
         } else {
-            org.telegram.tgnet.TLRPC.Chat chat = org.telegram.messenger.MessagesController.getInstance(currentAccount).getChat(Long.valueOf(-dialogId));
+            Object chat = TlCompat.getChat(currentAccount, -dialogId);
             if (chat != null) {
-                boolean isChannel = org.telegram.messenger.ChatObject.isChannel(chat) && !chat.megagroup;
-                if (isChannel) {
+                boolean isChannel = Boolean.TRUE.equals(TlCompat.callStatic(ChatObject.class, "isChannel", chat));
+                if (isChannel && !TlCompat.b(chat, "megagroup")) {
                     return Settings.getGhostExcludeChannels();
                 } else {
                     return Settings.getGhostExcludeGroups();
@@ -175,22 +179,22 @@ public class SendRequest extends XC_MethodHook {
     }
 
     private static long getDialogIdFromRequest(TLObject request) {
-        try {
-            java.lang.reflect.Field peerField = request.getClass().getField("peer");
-            if (peerField != null) {
-                Object peer = peerField.get(request);
-                if (peer instanceof TLRPC.TL_inputPeerUser) return ((TLRPC.TL_inputPeerUser) peer).user_id;
-                if (peer instanceof TLRPC.TL_inputPeerChat) return -((TLRPC.TL_inputPeerChat) peer).chat_id;
-                if (peer instanceof TLRPC.TL_inputPeerChannel) return -((TLRPC.TL_inputPeerChannel) peer).channel_id;
+        Object peer = TlCompat.field(request, "peer");
+        long did = TlCompat.peerDialogId(peer);
+        if (did != 0) {
+            return did;
+        }
+        Object channel = TlCompat.field(request, "channel");
+        if (channel != null) {
+            long channelId = TlCompat.l(channel, "channel_id");
+            if (channelId != 0) {
+                return -channelId;
             }
-        } catch (Exception e) {}
-        try {
-            java.lang.reflect.Field channelField = request.getClass().getField("channel");
-            if (channelField != null) {
-                Object channel = channelField.get(request);
-                if (channel instanceof TLRPC.TL_inputChannel) return -((TLRPC.TL_inputChannel) channel).channel_id;
+            long userOrChat = TlCompat.peerDialogId(channel);
+            if (userOrChat != 0) {
+                return userOrChat;
             }
-        } catch (Exception e) {}
+        }
         return 0;
     }
 
@@ -214,24 +218,26 @@ public class SendRequest extends XC_MethodHook {
 
         if (shouldBlock) {
             RequestDelegate onCompleteOrig = param.args.length > 1 && param.args[1] instanceof RequestDelegate ? (RequestDelegate) param.args[1] : null;
-            org.telegram.tgnet.RequestDelegateTimestamp onCompleteTimestamp = param.args.length > 2 && param.args[2] instanceof org.telegram.tgnet.RequestDelegateTimestamp ? (org.telegram.tgnet.RequestDelegateTimestamp) param.args[2] : null;
+            RequestDelegateTimestamp onCompleteTimestamp = param.args.length > 2 && param.args[2] instanceof RequestDelegateTimestamp ? (RequestDelegateTimestamp) param.args[2] : null;
             TLObject fakeRes;
-            if (request instanceof TLRPC.TL_channels_readHistory || 
-                request instanceof TLRPC.TL_channels_readMessageContents ||
-                request instanceof TLRPC.TL_messages_readDiscussion ||
-                request instanceof TLRPC.TL_messages_markDialogUnread ||
-                request instanceof TLRPC.TL_messages_readEncryptedHistory) {
-                fakeRes = new TLRPC.TL_boolTrue();
-            } else if (request instanceof TLRPC.TL_messages_readReactions) {
-                TLRPC.TL_messages_affectedHistory affHist = new TLRPC.TL_messages_affectedHistory();
-                affHist.pts = -1;
-                affHist.pts_count = 0;
-                fakeRes = affHist;
+            if (TlCompat.is(request, "TLMethod_channels_readHistory")
+                    || TlCompat.is(request, "TLMethod_channels_readMessageContents")
+                    || TlCompat.is(request, "TLMethod_messages_readDiscussion")
+                    || TlCompat.is(request, "TLMethod_messages_markDialogUnread")
+                    || TlCompat.is(request, "TLMethod_messages_readEncryptedHistory")) {
+                fakeRes = (TLObject) TlCompat.boolTrue();
+            } else if (TlCompat.is(request, "TLMethod_messages_readReactions")
+                    || TlCompat.is(request, "TLMethod_messages_readMentions")
+                    || TlCompat.is(request, "TLMethod_messages_readPollVotes")) {
+                Object affHist = TlCompat.create("TLGen_messages_AffectedHistory");
+                TlCompat.set(affHist, "pts", Integer.valueOf(-1));
+                TlCompat.set(affHist, "pts_count", Integer.valueOf(0));
+                fakeRes = (TLObject) affHist;
             } else {
-                TLRPC.TL_messages_affectedMessages affMsg = new TLRPC.TL_messages_affectedMessages();
-                affMsg.pts = -1;
-                affMsg.pts_count = 0;
-                fakeRes = affMsg;
+                Object affMsg = TlCompat.create("TLGen_messages_AffectedMessages");
+                TlCompat.set(affMsg, "pts", Integer.valueOf(-1));
+                TlCompat.set(affMsg, "pts_count", Integer.valueOf(0));
+                fakeRes = (TLObject) affMsg;
             }
             final TLObject resToRun = fakeRes;
             if (onCompleteOrig != null || onCompleteTimestamp != null) {
@@ -249,13 +255,8 @@ public class SendRequest extends XC_MethodHook {
                 } catch (Throwable ignored) {}
             }
             param.setResult((Object) null);
-        } else if (dialogId != 0 && (request instanceof TLRPC.TL_messages_readHistory || request instanceof TLRPC.TL_channels_readHistory)) {
-            int maxId = 0;
-            if (request instanceof TLRPC.TL_messages_readHistory) {
-                maxId = ((TLRPC.TL_messages_readHistory) request).max_id;
-            } else {
-                maxId = ((TLRPC.TL_channels_readHistory) request).max_id;
-            }
+        } else if (dialogId != 0 && (TlCompat.is(request, "TLMethod_messages_readHistory") || TlCompat.is(request, "TLMethod_channels_readHistory"))) {
+            int maxId = TlCompat.i(request, "max_id");
             if (maxId > 0) {
                 ServerReadTracker.update(currentAccount, dialogId, maxId);
                 MessageUtils.forceUpdateAllVisibleViews(currentAccount, dialogId);
@@ -287,7 +288,7 @@ public class SendRequest extends XC_MethodHook {
                 try {
                     CompatQueues.postStage(() -> {
                         try {
-                            onCompleteOrig.run(new TLRPC.TL_boolTrue(), null);
+                            onCompleteOrig.run(TlCompat.boolTrue(), null);
                         } catch (Exception ignored) {}
                     });
                 } catch (Throwable ignored) {}
